@@ -24,8 +24,9 @@ It has no secrets in it.
      key vault name `cfx-integrations-kv`.
    - The flow itself: **Update** the existing "Quote approvals -> Teams" flow (keeps its URL), or **Create as new**.
 3. **Import**, then **Open flow**.
-4. In each Teams step, pick the **Team** and **Channel** (the approvals channel):
-   **Post card and wait**, **Not an approver**, **Approved message**, **Approve failed**, **Already handled**.
+4. In each Teams step, check the **Team** and **Channel** are the approvals channel (the package sets them):
+   **Post card and wait**, **Not an approver**, **Approved message**, **Approve failed**, **Already handled**,
+   **Get channel messages**, **Close card**.
 5. **Save**. If you created a new flow, copy the trigger's **HTTP POST URL** into the HubSpot secret
    `QUOTE_APPROVALS_FLOW_URL` (it's a secret too).
 6. Share -> add Owen as a co-owner.
@@ -206,6 +207,28 @@ only the Teams and Key Vault connections picked.
   "Your quote <title> was approved by <name> on <date time> ET. It's published and ready to send." with an
   Open in HubSpot link. It runs after **Approved message**; **Set done approved** now runs after it (succeeded or
   failed). It only runs when HubSpot accepted the approval.
+
+## Close the card when the quote is handled in HubSpot, Nov 2026
+
+If someone approves, rejects ("Request changes") or pulls the quote back to draft in HubSpot instead of Teams,
+the card no longer sits open in the channel.
+
+- **Watch HubSpot** is a second **Do until** next to **Until handled** (both run after **Init stop watch**).
+  Every 5 minutes it reads the quote's status (**Check quote status**, secure inputs/outputs). When the quote is
+  no longer Pending approval, and nobody is mid-click (**busy**), it:
+  1. **Get channel messages** (Teams -> Get messages, approvals channel) and **Find open card**: the message whose
+     card has this quote's ID and the Approved/Reject buttons (`Action.Submit`). The wait action doesn't give
+     the card's message ID until someone clicks, hence the lookup.
+  2. **Close card**: the done card with "Approved in HubSpot, so this card was closed." (green), "Changes
+     requested in HubSpot..." or "No longer pending approval (now DRAFT in HubSpot)..." (yellow).
+  3. **End run** (Terminate, Succeeded), which also stops the wait for a click.
+- If the card isn't found (for example it's far down a busy channel) or the lookup fails, the watcher stops
+  (**stopWatch**) and nothing else changes: a later click gets the usual "No longer pending approval" card.
+- Variables: **done** (as before), **busy** (set right after a click, cleared before each card is posted) and
+  **stopWatch**. **Finished** (Terminate, Succeeded) runs after **Until handled** so a Teams click ends the run
+  right away instead of waiting out the watcher's 5-minute pause.
+- The watcher runs for up to 30 days (5,000 checks), the same as the card.
+- The rep isn't messaged for approvals in HubSpot: HubSpot sends its own notification there.
 
 ## Later: secret header
 When Owen creates `quote-approval-flow-key` in Key Vault:

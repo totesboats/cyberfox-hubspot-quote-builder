@@ -39,7 +39,7 @@ CHANNEL_ID = "19:4261c5f918f246afb619100eeb719ed0@thread.tacv2"
 CHANNEL = {"body/recipient/groupId": TEAM_ID, "body/recipient/channelId": CHANNEL_ID}
 
 
-def update_card(card_field, status_expr, color, run_after):
+def update_card(card_field, status_expr, color, run_after, message_id="@body('Post_card_and_wait')?['messageId']", color_expr=None):
     """Updates the tile that was clicked (one tile per approval) with the done/note card from HubSpot.
 
     card_field: doneCardJson or noteCardJson from the trigger. status_expr: an expression (no leading @) for the status
@@ -48,8 +48,9 @@ def update_card(card_field, status_expr, color, run_after):
     """
     # slice(string(createArray(x)), 2, -2) is x JSON-escaped (quotes, backslashes, line breaks), so typed reasons
     # can't break the card's JSON.
+    color_part = color_expr if color_expr else "'" + color + "'"
     card = ("@replace(replace(triggerBody()?['" + card_field + "'], '{{STATUS}}', slice(string(createArray(" + status_expr
-            + ")), 2, -2)), '{{STATUS_COLOR}}', '" + color + "')")
+            + ")), 2, -2)), '{{STATUS_COLOR}}', " + color_part + ")")
     return {
         "type": "OpenApiConnection",
         "inputs": {
@@ -57,7 +58,7 @@ def update_card(card_field, status_expr, color, run_after):
             "parameters": dict({
                 "poster": "Flow bot",
                 "location": "Channel",
-                "body/messageId": "@body('Post_card_and_wait')?['messageId']",
+                "body/messageId": message_id,
                 "body/messageBody": card,
             }, **CHANNEL),
             "authentication": AUTH,
@@ -68,6 +69,15 @@ def update_card(card_field, status_expr, color, run_after):
 
 def set_done(run_after):
     return {"type": "SetVariable", "inputs": {"name": "done", "value": True}, "runAfter": run_after}
+
+
+def set_var(name, value, run_after):
+    return {"type": "SetVariable", "inputs": {"name": name, "value": value}, "runAfter": run_after}
+
+
+def init_var(name, run_after):
+    return {"type": "InitializeVariable", "inputs": {"variables": [{"name": name, "type": "boolean", "value": False}]},
+            "runAfter": run_after}
 
 
 def http(method, uri, run_after, body=None):
@@ -227,6 +237,8 @@ can_approve = {
 }
 
 loop_actions = {
+    # busy = a click is being handled, so the HubSpot watcher (below) leaves the card alone.
+    "Set_not_busy": set_var("busy", False, {}),
     "Post_card_and_wait": {
         "type": "OpenApiConnectionWebhook",
         "inputs": {
@@ -241,12 +253,13 @@ loop_actions = {
             },
             "authentication": AUTH,
         },
-        "runAfter": {},
+        "runAfter": {"Set_not_busy": ["Succeeded"]},
     },
+    "Set_busy": set_var("busy", True, {"Post_card_and_wait": ["Succeeded"]}),
     "Responder_email": {
         "type": "Compose",
         "inputs": "@toLower(coalesce(" + RESPONDER + "?['email'], " + RESPONDER + "?['userPrincipalName'], ''))",
-        "runAfter": {"Post_card_and_wait": ["Succeeded"]},
+        "runAfter": {"Set_busy": ["Succeeded"]},
     },
     # Which button was clicked (cards posted before Reject existed have no action: treat as approve) and the reason.
     "Clicked_action": {
@@ -260,6 +273,71 @@ loop_actions = {
         "runAfter": {"Clicked_action": ["Succeeded"]},
     },
     "Can_approve": can_approve,
+}
+
+# Approved (or rejected, or pulled back to draft) in HubSpot instead of Teams: every 5 minutes while the card is
+# open, check the quote. When it's no longer pending, find the open card in the channel (the newest Flow bot
+# message whose card has the Approved/Reject buttons for this quote), close it with the outcome, and end the run
+# (which also stops the wait for a click). The wait action doesn't give the card's message ID until someone clicks,
+# hence the channel lookup. If the card can't be found, the watcher stops and a later click gets the usual
+# "No longer pending approval" card.
+HS_STATUS = "body('Check_quote_status')?['properties']?['hs_status']"
+WATCH_STATUS = (
+    "if(equals(" + HS_STATUS + ", 'REJECTED'), 'Changes requested in HubSpot, so this card was closed.', "
+    "if(or(equals(" + HS_STATUS + ", 'APPROVED'), equals(" + HS_STATUS + ", 'APPROVAL_NOT_NEEDED')), "
+    "'✅ Approved in HubSpot, so this card was closed.', "
+    "concat('No longer pending approval (now ', " + HS_STATUS + ", ' in HubSpot), so this card was closed.')))"
+)
+WATCH_COLOR = ("if(or(equals(" + HS_STATUS + ", 'APPROVED'), equals(" + HS_STATUS + ", 'APPROVAL_NOT_NEEDED')), "
+               "'Good', 'Warning')")
+WATCH_MINUTES = 5
+
+watch_actions = {
+    "Wait_5_minutes": {"type": "Wait", "inputs": {"interval": {"count": WATCH_MINUTES, "unit": "Minute"}}, "runAfter": {}},
+    "Check_quote_status": http("GET", QUOTE_URI + "?properties=hs_status", {"Wait_5_minutes": ["Succeeded"]}),
+    "Handled_in_HubSpot": {
+        "type": "If",
+        "expression": {"and": [
+            {"equals": ["@variables('done')", False]},
+            {"equals": ["@variables('busy')", False]},
+            {"not": {"equals": ["@" + HS_STATUS, "PENDING_APPROVAL"]}},
+        ]},
+        "runAfter": {"Check_quote_status": ["Succeeded"]},
+        "actions": {
+            "Get_channel_messages": {
+                "type": "OpenApiConnection",
+                "inputs": {
+                    "host": dict(TEAMS_HOST, operationId="GetMessagesFromChannel"),
+                    "parameters": {"groupId": TEAM_ID, "channelId": CHANNEL_ID},
+                    "authentication": AUTH,
+                },
+                "runAfter": {},
+            },
+            "Find_open_card": {
+                "type": "Query",
+                "inputs": {
+                    "from": "@body('Get_channel_messages')?['value']",
+                    "where": "@and(contains(string(item()), triggerBody()?['quoteId']), contains(string(item()), 'Action.Submit'))",
+                },
+                "runAfter": {"Get_channel_messages": ["Succeeded"]},
+            },
+            "Card_found": {
+                "type": "If",
+                "expression": {"and": [{"greater": ["@length(body('Find_open_card'))", 0]}]},
+                "runAfter": {"Find_open_card": ["Succeeded"]},
+                "actions": {
+                    "Close_card": update_card("doneCardJson", WATCH_STATUS, None, {},
+                                              message_id="@first(body('Find_open_card'))?['id']", color_expr=WATCH_COLOR),
+                    "End_run": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"},
+                                "runAfter": {"Close_card": ["Succeeded"]}},
+                    "Stop_watching_close_failed": set_var("stopWatch", True, {"Close_card": ["Failed", "TimedOut"]}),
+                },
+                "else": {"actions": {"Stop_watching_not_found": set_var("stopWatch", True, {})}},
+            },
+            "Stop_watching_lookup_failed": set_var("stopWatch", True, {"Get_channel_messages": ["Failed", "TimedOut"]}),
+        },
+        "else": {"actions": {}},
+    },
 }
 
 # Optional (--require-flow-key): reject anything without the shared key before doing anything else.
@@ -309,13 +387,25 @@ definition = {
             "inputs": {"variables": [{"name": "done", "type": "boolean", "value": False}]},
             "runAfter": {"Get_HubSpot_token": ["Succeeded"]},
         },
+        "Init_busy": init_var("busy", {"Init_done": ["Succeeded"]}),
+        "Init_stop_watch": init_var("stopWatch", {"Init_busy": ["Succeeded"]}),
+        # Two branches side by side: the Teams card (wait for a click) and the HubSpot watcher.
         "Until_handled": {
             "type": "Until",
             "expression": "@equals(variables('done'), true)",
             "limit": {"count": 10, "timeout": "P30D"},
             "actions": loop_actions,
-            "runAfter": {"Init_done": ["Succeeded"]},
+            "runAfter": {"Init_stop_watch": ["Succeeded"]},
         },
+        "Watch_HubSpot": {
+            "type": "Until",
+            "expression": "@or(equals(variables('done'), true), equals(variables('stopWatch'), true))",
+            "limit": {"count": 5000, "timeout": "P30D"},
+            "actions": watch_actions,
+            "runAfter": {"Init_stop_watch": ["Succeeded"]},
+        },
+        # Handled in Teams: end the run now rather than waiting out the watcher's 5-minute pause.
+        "Finished": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"}, "runAfter": {"Until_handled": ["Succeeded"]}},
     }),
     "outputs": {},
 }
