@@ -14,13 +14,17 @@ export const PRODUCT_GROUPS = [
   { key: 'dns', label: 'DNS Filtering', match: /dns/i },
   { key: 'timus', label: 'Timus SASE', match: /timus|satgat/i },
   { key: 'optimize365', label: 'Optimize365', match: /optimi[sz]e\s*365|optimize|(^|[^a-z])tdr([^a-z]|$)/i },
+  // Partner products (Dec 2026).
+  { key: 'mspprocess', label: 'MSP Process', match: /msp process|verification plus/i },
+  { key: 'blackpoint', label: 'Blackpoint', match: /black ?point|mdr essentials|cr essentials|response bundle/i },
+  { key: 'threatmate', label: 'ThreatMate', match: /threat ?mate|(^|[^a-z])armor([^a-z]|$)/i },
 ];
 
 /** Lines that match no product go in a last table. */
 export const OTHER_GROUP = { key: 'other', label: 'Other' };
 
 // Most specific first: the AutoElevate pattern ("-AE-") is the loosest, so it is tried last.
-const MATCH_ORDER = ['timus', 'optimize365', 'dns', 'password', 'autoelevate'];
+const MATCH_ORDER = ['mspprocess', 'blackpoint', 'threatmate', 'timus', 'optimize365', 'dns', 'password', 'autoelevate'];
 
 /** Which product a line item belongs to (its group key). */
 export function productKeyFor(item) {

@@ -217,6 +217,85 @@ test('server-side validation rejects bad payloads', () => {
   assert.match(P.validateSubmission({ setup: { segment: 'MSP', billing: 'monthly', agreementLength: 'soon', templateId: '1', expirationDate: '2026-11-05' }, products: [ae()] }).join(), /agreementLength/);
 });
 
+// ---------------------------------------------------------------------------
+// Partner products (Dec 2026): MSP Process, Blackpoint, ThreatMate.
+const PARTNERS = P.indexCatalog([
+  prod('Verification Plus MSP', 150, 'mspprocess', 'standard', 'MSP', 'monthly', 5),
+  prod('Verification Plus Additional Technicians MSP', 15, 'mspprocess', 'standard', 'MSP', 'monthly', 5, 'additional'),
+  prod('Verification Plus MSP Month-to-Month', 180, 'mspprocess', 'standard', 'MSP', 'm2m', 5),
+  prod('Verification Plus Additional Technicians MSP Month-to-Month', 18, 'mspprocess', 'standard', 'MSP', 'm2m', 5, 'additional'),
+  prod('Verification Plus ENT', 300, 'mspprocess', 'standard', 'ENT', 'monthly', 5),
+  prod('Response Bundle Non-Pooled 100 Endpoints', 800, 'blackpoint', 'response', 'MSP', 'monthly', 100),
+  prod('Response Bundle Non-Pooled 250 Endpoints', 1750, 'blackpoint', 'response', 'MSP', 'monthly', 250),
+  prod('MDR Essentials 250 Endpoints', 575, 'blackpoint', 'mdr', 'MSP', 'monthly', 250),
+  prod('Armor', 0, 'threatmate', 'standard', 'MSP', 'monthly', 1),
+].map((r) => Object.assign(r, { properties: Object.assign(r.properties, { name: r.properties.hs_sku, hs_price_usd: r.properties.hs_sku === 'Armor' ? '' : r.properties.hs_price_usd, price: r.properties.hs_sku === 'Armor' ? '0' : undefined }) })));
+const ENT = Object.assign({}, MSP, { segment: 'ENT', salesTeam: 'ENT' });
+
+test('partners: MSP Process = 5-technician plan + additional technicians', () => {
+  const r = P.priceProduct({ uid: 1, family: 'mspprocess', edition: 'standard', quantity: 8, discountPct: 0 }, MSP, PARTNERS);
+  assert.equal(r.error, '');
+  assert.deepEqual(r.lines.map((l) => [l.sku, l.quantity, l.gross]), [['Verification Plus MSP', 1, 150], ['Verification Plus Additional Technicians MSP', 3, 45]]);
+  const m2m = P.priceProduct({ uid: 1, family: 'mspprocess', edition: 'standard', quantity: 5, discountPct: 0 }, Object.assign({}, MSP, { billing: 'm2m' }), PARTNERS);
+  assert.deepEqual(m2m.lines.map((l) => [l.sku, l.gross]), [['Verification Plus MSP Month-to-Month', 180]]);
+});
+
+test('partners: MSP Process never stacks plans; no additional SKU = capped at the plan', () => {
+  assert.equal(P.priceProduct({ uid: 1, family: 'mspprocess', edition: 'standard', quantity: 5, discountPct: 0 }, ENT, PARTNERS).error, '');
+  const r = P.priceProduct({ uid: 1, family: 'mspprocess', edition: 'standard', quantity: 7, discountPct: 0 }, ENT, PARTNERS);
+  assert.match(r.error, /no additional-technician SKU for ENT annual \(billed monthly\), so it can't go above 5 technicians/);
+});
+
+test('partners: Month-to-Month quotes allow AutoElevate and MSP Process only', () => {
+  const setup = Object.assign({}, MSP, { billing: 'm2m', agreementLength: '12 Months - Month-to-Month' });
+  const q = P.buildQuote(setup, [
+    { uid: 1, family: 'mspprocess', edition: 'standard', quantity: 5, discountPct: 0 },
+    { uid: 2, family: 'blackpoint', edition: 'response', quantity: 100, discountPct: 0 },
+  ], null, PARTNERS);
+  assert.equal(q.rows[0].usable, true);
+  assert.match(q.rows[1].priced.error, /only AutoElevate and MSP Process have Month-to-Month SKUs/);
+});
+
+test('partners: Blackpoint packages serve MSP and Enterprise; more endpoints = more packages', () => {
+  const msp = P.priceProduct({ uid: 1, family: 'blackpoint', edition: 'response', quantity: 250, discountPct: 0 }, MSP, PARTNERS);
+  assert.deepEqual(msp.lines.map((l) => [l.sku, l.quantity, l.gross]), [['Response Bundle Non-Pooled 250 Endpoints', 1, 1750]]);
+  const ent = P.priceProduct({ uid: 1, family: 'blackpoint', edition: 'mdr', quantity: 300, discountPct: 0 }, ENT, PARTNERS);
+  assert.deepEqual(ent.lines.map((l) => [l.sku, l.quantity, l.gross]), [['MDR Essentials 250 Endpoints', 2, 1150]]);
+  assert.match(P.priceProduct({ uid: 1, family: 'blackpoint', edition: 'cr', quantity: 250, discountPct: 0 }, MSP, PARTNERS).error, /No MSP annual \(billed monthly\) SKUs exist for Blackpoint cr essentials/);
+});
+
+test('partners: ThreatMate Armor is one flat line at the band price, named with the count', () => {
+  const r = P.priceProduct({ uid: 1, family: 'threatmate', edition: 'standard', quantity: 2000, discountPct: 10 }, ENT, PARTNERS);
+  assert.equal(r.error, '');
+  assert.equal(r.lines.length, 1);
+  const l = r.lines[0];
+  assert.deepEqual([l.name, l.quantity, l.unitPrice, l.gross, l.net, l.flatPrice], ['Armor (2,000 assets)', 1, 899, 899, 809.1, true]);
+  assert.match(r.hint, /1,501–2,500 assets band, \$899\.00\/mo flat/);
+  // Band edges and the open top band.
+  assert.equal(P.bandFor('threatmate', 1500).price, 799);
+  assert.equal(P.bandFor('threatmate', 1501).price, 899);
+  assert.equal(P.bandFor('threatmate', 50000).price, 3599);
+  assert.equal(P.bandFor('threatmate', 0), null);
+  // Round up to a bigger band; a smaller band than the count isn't offered.
+  const up = P.priceProduct({ uid: 1, family: 'threatmate', edition: 'standard', quantity: 2000, tier: 2501, discountPct: 0 }, MSP, PARTNERS);
+  assert.equal(up.lines[0].unitPrice, 1199);
+  assert.equal(up.tierOptions[0].value, '1501');
+  const down = P.priceProduct({ uid: 1, family: 'threatmate', edition: 'standard', quantity: 2000, tier: 1, discountPct: 0 }, MSP, PARTNERS);
+  assert.equal(down.lines[0].unitPrice, 899);
+  // Written as a flat-priced line so HubSpot doesn't re-price it from the product's tiers.
+  const props = P.lineItemProperties(Object.assign({}, l, { position: 1, termMonths: 12 }), { billing: 'monthly', rampMonths: 0, sessionId: 's', currency: 'USD' });
+  assert.deepEqual([props.hs_pricing_model, props.quantity, props.price, props.qb_family], ['flat', '1', '899', undefined]);
+  // Non-USD deals can't quote it until bands in that currency exist.
+  assert.match(P.priceProduct({ uid: 1, family: 'threatmate', edition: 'standard', quantity: 10, discountPct: 0 }, MSP, Object.assign({}, PARTNERS, { currency: 'CAD' })).error, /only set in USD/);
+  assert.equal(P.priceProduct({ uid: 1, family: 'threatmate', edition: 'standard', quantity: 10, discountPct: 0 }, Object.assign({}, MSP, { billing: 'm2m' }), PARTNERS).error.includes('No MSP month-to-month SKU'), true);
+});
+
+test('partners: quote name and approval label', () => {
+  assert.equal(P.autoQuoteName('Acme', [{ family: 'threatmate' }, { family: 'mspprocess' }], 0), 'Acme - ThreatMate + MSP Process');
+  const q = P.buildQuote(MSP, [{ uid: 1, family: 'blackpoint', edition: 'response', quantity: 100, discountPct: 35 }], null, PARTNERS);
+  assert.match(q.approval.reasons.join(' '), /Blackpoint/);
+});
+
 test('generated CommonJS copy behaves identically to the ESM source', async () => {
   const { toCjs } = await import('../scripts/sync-shared.mjs');
   const { readFileSync, mkdtempSync, writeFileSync } = await import('node:fs');
@@ -302,7 +381,7 @@ test('Month-to-Month SKU pricing prices the M2M SKUs', () => {
   assert.equal(q2.lines[0].sku, 'Standard-AE-1000-Agent-Commit-2026');
 });
 
-test('Month-to-Month quotes are AutoElevate only: other products and co-term rows are errors', () => {
+test('Month-to-Month quotes are AutoElevate and MSP Process only: other products and co-term rows are errors', () => {
   const m2mCatalog = P.indexCatalog(RECORDS.concat([
     prod('M2M-Standard-AE-1000-Agent-Commit-2026', 1260, 'autoelevate', 'standard', 'MSP', 'm2m', 1000),
     prod('M2M-Standard-AE-1000-Agent-Commit-Additional-Agents+2026', 1.26, 'autoelevate', 'standard', 'MSP', 'm2m', 1000, 'additional'),
@@ -312,7 +391,7 @@ test('Month-to-Month quotes are AutoElevate only: other products and co-term row
   const q = P.buildQuote(setup, [ae({ ramp: false }), dns], {}, m2mCatalog);
   assert.equal(q.blocking.length, 1);
   assert.equal(q.blocking[0].uid, 2);
-  assert.match(q.blocking[0].error, /DNS Filtering can't be on a Month-to-Month quote: only AutoElevate has Month-to-Month SKUs/);
+  assert.match(q.blocking[0].error, /DNS Filtering can't be on a Month-to-Month quote: only AutoElevate and MSP Process have Month-to-Month SKUs/);
   assert.ok(q.lines.every((l) => l.qbFamily === 'autoelevate'));
   // A co-term row (even AutoElevate) isn't allowed on Month-to-Month.
   const qc = P.buildQuote(setup, [ae({ ramp: false, coterm: true })], {}, m2mCatalog);

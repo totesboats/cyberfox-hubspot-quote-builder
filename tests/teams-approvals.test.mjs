@@ -235,9 +235,12 @@ test('teams approvals: product matching agrees with the quote module', async () 
     ['Timus SASE 25 User Plan', ''], ['SATGAT Gateway', ''], ['Optimize365 2500 User Plan', ''], ['RAMP Optimize365 2500 User Plan', ''],
     ['TDR - Additional User', ''], ['RAMP 1 DNS Filtering 500 Device Plan 2026', ''], ['Professional Services Onboarding', ''],
     ['CyberFOX Bundle 500 MSP 2026', 'Bundle-500-Monthly-2026'],
+    ['Verification Plus MSP', 'Verification Plus MSP'], ['Verification Plus Additional Technicians ENT Month-to-Month', ''],
+    ['Response Bundle Non-Pooled 250 Endpoints', ''], ['MDR Essentials 250 Endpoints', ''], ['CR Essentials 250 Endpoints', ''],
+    ['Armor (2,000 assets)', 'Armor'], ['RAMP Armor (2,000 assets)', 'Armor'],
   ];
   for (const [name, hs_sku] of names) assert.equal(T.productKey({ name, hs_sku }), qm.productKeyFor({ name, hs_sku }), name);
-  assert.deepEqual(qm.PRODUCT_GROUPS.map((g) => g.key).concat('other'), ['autoelevate', 'password', 'dns', 'timus', 'optimize365', 'other']);
+  assert.deepEqual(qm.PRODUCT_GROUPS.map((g) => g.key).concat('other'), ['autoelevate', 'password', 'dns', 'timus', 'optimize365', 'mspprocess', 'blackpoint', 'threatmate', 'other']);
 });
 
 test('teams approvals: a co-term quote lists new subscriptions, then current (co-term) ones, by product', () => {

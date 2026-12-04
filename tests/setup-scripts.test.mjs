@@ -78,3 +78,21 @@ test('classify: MSP Optimize365 per-tenant plans, Optimize TDR, retired Oct 2026
   const ent = t('Optimize365 100 User Plan Enterprise Monthly', 'Optimize365-100-User-Commit-Monthly-E').tags;
   assert.deepEqual([ent.qb_segment, ent.qb_tier, ent.qb_edition], ['ENT', '100', 'standard']);
 });
+
+test('classify: partner products (Dec 2026)', () => {
+  const D = (name, folder, description = '') => Object.assign(P(name, name, folder), { description });
+  assert.deepEqual(classify(D('Verification Plus MSP', 'MSP Process', '5 Technicians')).tags, {
+    qb_family: 'mspprocess', qb_edition: 'standard', qb_component: 'base', qb_segment: 'MSP', qb_billing: 'monthly', qb_tier: '5',
+  });
+  const add = classify(D('Verification Plus Additional Technicians ENT Month-to-Month', 'MSP Process')).tags;
+  assert.deepEqual([add.qb_component, add.qb_segment, add.qb_billing, add.qb_tier], ['additional', 'ENT', 'm2m', '5']);
+  assert.equal(classify(D('Verification Plus Additional Technicians', 'MSP Process')).status, 'skip');
+  const bp = classify(D('Response Bundle Non-Pooled 250 Endpoints', 'BlackPoint')).tags;
+  assert.deepEqual([bp.qb_family, bp.qb_edition, bp.qb_tier, bp.qb_billing], ['blackpoint', 'response', '250', 'monthly']);
+  assert.equal(classify(D('MDR Essentials 250 Endpoints', 'BlackPoint')).tags.qb_edition, 'mdr');
+  assert.equal(classify(D('CR Essentials 250 Endpoints', 'BlackPoint')).tags.qb_edition, 'cr');
+  assert.equal(classify(D('MDR Essentials No Commit Endpoints', 'BlackPoint')).status, 'skip');
+  const armor = classify(D('Armor', 'ThreatMate'));
+  assert.equal(armor.status, 'ok');
+  assert.deepEqual([armor.tags.qb_family, armor.tags.qb_tier, armor.tags.qb_component], ['threatmate', '1', 'base']);
+});

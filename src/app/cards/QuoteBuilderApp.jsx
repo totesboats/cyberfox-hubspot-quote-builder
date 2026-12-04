@@ -90,7 +90,7 @@ function withOwnRamps(products, savedRamp) {
 // that the quote doesn't have yet (a one-off SKU counts as its product). `coterms` come from cotermRows()
 // at load. Saved co-term rows are reset to the company record (keeping the rep's discount); one on a product
 // that can no longer co-term becomes a normal row.
-// A Month-to-Month quote (AutoElevate only) has no co-term rows: they're dropped, and added back from the
+// A Month-to-Month quote (AutoElevate and MSP Process only) has no co-term rows: they're dropped, and added back from the
 // company record when SKU pricing leaves Month-to-Month.
 // Products in setup.removedCoterms were taken off by a co-term remover (COTERM_REMOVERS) and stay off.
 export function cotermsForSetup(setup, products, coterms, nextUid) {
@@ -138,7 +138,7 @@ export function reducer(state, action) {
         });
         state = Object.assign({}, state, { products });
       }
-      // Month-to-Month is AutoElevate only: entering it drops the co-term rows; leaving it adds them back.
+      // Month-to-Month is AutoElevate and MSP Process only: entering it drops the co-term rows; leaving it adds them back.
       if (effectiveBilling(state.setup) !== effectiveBilling(setup) && (effectiveBilling(setup) === 'm2m' || effectiveBilling(state.setup) === 'm2m')) {
         state = Object.assign({}, state, cotermsForSetup(setup, state.products, action.coterms, state.nextUid));
       }
@@ -157,7 +157,7 @@ export function reducer(state, action) {
         uid: state.nextUid,
         family: action.family,
         edition: family.editions[0].value,
-        quantity: action.family === 'timus' ? 50 : 100,
+        quantity: family.defaultQuantity || (action.family === 'timus' ? 50 : 100),
         tier: '',
         discountPct: 0,
         ramp: false,

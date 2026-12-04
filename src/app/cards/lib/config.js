@@ -65,6 +65,42 @@ export const FAMILIES = {
     unitSingular: 'Unit',
     editions: [{ value: 'standard', label: 'One-off' }],
   },
+  // Partner products (Dec 2026): sold through CyberFOX, priced from their own product folders.
+  // MSP Process Verification Plus: a 5-technician plan + Additional Technicians, MSP or Enterprise, Annual (billed
+  // monthly) or Month-to-Month. `overageOnly`: never stack plans; above the plan it's additional technicians.
+  mspprocess: {
+    label: 'MSP Process',
+    unit: 'technicians',
+    unitSingular: 'Technician',
+    defaultQuantity: 5,
+    overageOnly: true,
+    editions: [{ value: 'standard', label: 'Verification Plus' }],
+  },
+  // Blackpoint: fixed endpoint packages (no overage SKU), Annual (billed monthly). The same SKUs for MSP and
+  // Enterprise (`allSegments`). More endpoints than a package = more packages.
+  blackpoint: {
+    label: 'Blackpoint',
+    unit: 'endpoints',
+    unitSingular: 'Endpoint',
+    defaultQuantity: 100,
+    allSegments: true,
+    pickerLabel: 'Service',
+    editions: [
+      { value: 'response', label: 'Response Bundle (Non-Pooled)' },
+      { value: 'mdr', label: 'MDR Essentials' },
+      { value: 'cr', label: 'CR Essentials' },
+    ],
+  },
+  // ThreatMate Armor: one flat monthly price for the asset band the count falls in (BAND_PRICING below), Annual
+  // (billed monthly), MSP and Enterprise.
+  threatmate: {
+    label: 'ThreatMate',
+    unit: 'assets',
+    unitSingular: 'Asset',
+    defaultQuantity: 1500,
+    allSegments: true,
+    editions: [{ value: 'standard', label: 'Armor' }],
+  },
   bundle: {
     label: 'CyberFOX Bundle',
     unit: 'users',
@@ -80,7 +116,7 @@ export const OPTIMIZE_RAMP = { family: 'optimize365', planMonths: 12, maxMonths:
 
 // Products reps can add (in this order). CyberFOX Bundles are being retired (SKUs off Jan 1), so they
 // can't be added to new quotes; saved quotes that already include a bundle still load and edit.
-export const FAMILY_ORDER = ['autoelevate', 'password', 'dns', 'timus', 'optimize365', 'oneoff'];
+export const FAMILY_ORDER = ['autoelevate', 'password', 'dns', 'timus', 'optimize365', 'mspprocess', 'blackpoint', 'threatmate', 'oneoff'];
 // Optimize TDR (Nov 2026): an add-on to MSP per-tenant Optimize365, on the same row. One "Optimize TDR" line,
 // volume priced: every user is billed at the rate of the tier the total falls into (6,000 users = 6,000 × $0.85).
 // HubSpot's API doesn't expose a product's volume tiers, so they live here: keep them in step with the
@@ -97,6 +133,26 @@ export const OPTIMIZE_TDR = {
     { from: 15000, to: 49999, price: 0.5 },
     { from: 50000, to: null, price: 0.5 },
   ],
+};
+
+// Band pricing (Dec 2026): one flat monthly price for the band the count falls in (HubSpot "Stair-step"), e.g.
+// ThreatMate Armor 2,000 assets = $899/mo. HubSpot's API doesn't expose a product's tiers, so they live here: keep
+// them in step with the product. The quote gets one line, quantity 1 at the band price, named with the count
+// ("Armor (2,000 assets)"), written as a flat-priced line so HubSpot can't multiply it by the count.
+export const BAND_PRICING = {
+  threatmate: {
+    sku: 'Armor',
+    currency: 'USD', // the bands below are USD; add a currency here (with its own bands) before quoting it
+    bands: [
+      { from: 1, to: 1500, price: 799 },
+      { from: 1501, to: 2500, price: 899 },
+      { from: 2501, to: 5000, price: 1199 },
+      { from: 5001, to: 7500, price: 1679 },
+      { from: 7501, to: 10000, price: 2099 },
+      { from: 10001, to: 15000, price: 2699 },
+      { from: 15001, to: null, price: 3599 },
+    ],
+  },
 };
 
 // Product folder whose active products reps can quote as one-off SKUs (read live; no tagging needed).
@@ -126,9 +182,9 @@ export const BILLING = {
   annual: { label: 'Annual (billed yearly)', frequency: 'annually', periodsPerYear: 1 },
 };
 export const BILLING_ORDER = ['m2m', 'monthly', 'annual'];
-// Only AutoElevate has active Month-to-Month SKUs, so a Month-to-Month quote is AutoElevate only: no other
-// product, no one-off SKU from another product and no co-term rows (Nov 2026).
-export const M2M_FAMILIES = ['autoelevate'];
+// Only AutoElevate and MSP Process (Dec 2026) have Month-to-Month SKUs, so a Month-to-Month quote can only carry
+// those: no other product, no one-off SKU from another product and no co-term rows (Nov 2026).
+export const M2M_FAMILIES = ['autoelevate', 'mspprocess'];
 
 export const MAX_RAMP_MONTHS = 12; // total across all ramp stages
 // A ramp can step down in stages, e.g. 2 months free then 2 months at 50% off.
@@ -319,6 +375,9 @@ export const TEMPLATE_HINTS = {
   dns: 'dns',
   timus: 'timus',
   optimize365: 'optimize',
+  mspprocess: 'msp process|verification',
+  blackpoint: 'blackpoint',
+  threatmate: 'threatmate|armor',
   bundle: 'bundle',
 };
 // Template names containing any of these are hidden from reps (one-off / internal templates).

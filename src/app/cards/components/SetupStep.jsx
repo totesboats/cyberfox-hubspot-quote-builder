@@ -1,7 +1,7 @@
 import React from 'react';
 import { DateInput, Divider, Flex, Heading, Select, Tag, Text, Tile } from '@hubspot/ui-extensions';
 import { Row, NONE, toSelect, fromSelect } from './Layout.jsx';
-import { BILLING, BILLING_ORDER, FALLBACK_OPTIONS, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, SEGMENTS } from '../lib/config.js';
+import { BILLING, BILLING_ORDER, FALLBACK_OPTIONS, FAMILIES, M2M_FAMILIES, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, SEGMENTS } from '../lib/config.js';
 import { effectiveBilling } from '../lib/pricing.js';
 
 const toDateValue = (iso) => {
@@ -61,7 +61,7 @@ export function SetupStep({ setup, templates, suggested, contacts, dealOptions, 
             <Select
               label="SKU pricing"
               name="billing"
-              tooltip={m2m ? 'AutoElevate only.' : undefined}
+              tooltip={m2m ? `${M2M_FAMILIES.map((f) => FAMILIES[f].label).join(' and ')} only.` : undefined}
               options={BILLING_ORDER.map((k) => ({ label: BILLING[k].label, value: k }))}
               value={billing}
               onChange={(v) => onChange({ billing: String(v) })}

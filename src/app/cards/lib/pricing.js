@@ -46,6 +46,8 @@ import {
   NO_COTERM_PIPELINES,
   DOWNGRADE_PIPELINES,
   FAMILY_ORDER,
+  BAND_PRICING,
+  SEGMENTS,
 } from './config.js';
 
 export function toNum(v, fallback = 0) {
@@ -160,15 +162,19 @@ export function indexCatalog(records, currency) {
       issues.push(`${p.sku || p.id}: qb_tier is empty`);
       continue;
     }
-    const key = catalogKey(p.family, p.edition, p.segment, p.billing);
     const slot = p.component === 'additional' ? 'additional' : 'base';
-    tiers[key] = tiers[key] || {};
-    tiers[key][p.tier] = tiers[key][p.tier] || {};
-    if (tiers[key][p.tier][slot]) {
-      issues.push(`Two ${slot} SKUs for ${key} tier ${p.tier}: ${tiers[key][p.tier][slot].sku} and ${p.sku}`);
-      continue;
+    // Partner products sold the same to MSP and Enterprise (Blackpoint, ThreatMate) serve every segment.
+    const segments = FAMILIES[p.family].allSegments ? SEGMENTS.map((s) => s.value) : [p.segment];
+    for (const segment of segments) {
+      const key = catalogKey(p.family, p.edition, segment, p.billing);
+      tiers[key] = tiers[key] || {};
+      tiers[key][p.tier] = tiers[key][p.tier] || {};
+      if (tiers[key][p.tier][slot]) {
+        issues.push(`Two ${slot} SKUs for ${key} tier ${p.tier}: ${tiers[key][p.tier][slot].sku} and ${p.sku}`);
+        continue;
+      }
+      tiers[key][p.tier][slot] = p;
     }
-    tiers[key][p.tier][slot] = p;
   }
   oneOffs.sort((a, b) => a.name.localeCompare(b.name));
   return { tiers, timus, oneOffs, issues, currency: cur };
@@ -229,6 +235,16 @@ export function tdrTier(users) {
   if (!n) return null;
   return OPTIMIZE_TDR.tiers.find((t) => n >= t.from && (t.to == null || n <= t.to)) || null;
 }
+
+// Band-priced product (BAND_PRICING): the band a count falls in, or null for 0.
+export function bandFor(familyKey, count) {
+  const cfg = BAND_PRICING[familyKey];
+  const n = Math.max(0, Math.round(toNum(count)));
+  if (!cfg || !n) return null;
+  return cfg.bands.find((b) => n >= b.from && (b.to == null || n <= b.to)) || null;
+}
+
+const bandRange = (b, unit) => `${formatInt(b.from)}${b.to == null ? '+' : `–${formatInt(b.to)}`} ${unit}`;
 
 function makeLine(fields) {
   const gross = round2(fields.quantity * fields.unitPrice);
@@ -303,6 +319,7 @@ export function priceProduct(input, setup, catalog) {
   }
   if (input.family === 'timus') return priceTimus(input, setup, catalog, result);
   if (input.family === 'oneoff') return priceOneOff(input, catalog, result);
+  if (BAND_PRICING[input.family]) return priceBand(input, setup, catalog, result);
 
   const edition = effectiveEdition(input);
   const units = unitsFor(input.family, edition);
@@ -343,6 +360,12 @@ export function priceProduct(input, setup, catalog) {
   }
   result.bestTier = best.tier;
   result.cheapestTier = cheapest.tier;
+  // MSP Process: one plan plus additional technicians; never two plans. Without an additional SKU for this
+  // segment and billing the count can't go above the plan.
+  if (family.overageOnly && !chosen.additional && quantity > chosen.tier) {
+    result.error = `${family.label} has no additional-${units.unitSingular.toLowerCase()} SKU for ${setup.segment} ${billingLabel.toLowerCase()}, so it can't go above ${formatInt(chosen.tier)} ${units.unit}. Lower the count or change SKU pricing.`;
+    return result;
+  }
 
   result.lines.push(
     makeLine({
@@ -416,6 +439,59 @@ export function priceProduct(input, setup, catalog) {
     const range = `${formatInt(tier.from)}${tier.to == null ? '+' : `–${formatInt(tier.to)}`}`;
     result.hint = `${result.hint} TDR: ${formatInt(tdrUsers)} users at ${formatMoney(tier.price)} (${range} tier).`.trim();
   }
+  return result;
+}
+
+// Band pricing (ThreatMate Armor): one line, quantity 1 at the flat monthly price of the band the count falls in,
+// named with the count. The rep can pick a bigger band (Plan) to round up.
+function priceBand(input, setup, catalog, result) {
+  const family = FAMILIES[input.family];
+  const cfg = BAND_PRICING[input.family];
+  const units = unitsFor(input.family, input.edition || family.editions[0].value);
+  const billingLabel = (BILLING[setup.billing] || {}).label || setup.billing;
+  const key = catalogKey(input.family, input.edition || family.editions[0].value, setup.segment, setup.billing);
+  const slot = Object.values(catalog.tiers[key] || {}).find((t) => t.base);
+  const product = slot && slot.base;
+  const annual = setup.billing === 'annual';
+  result.annual = annual;
+  if (!product) {
+    result.error = `No ${setup.segment} ${billingLabel.toLowerCase()} SKU exists for ${family.label}. Change SKU pricing on Setup.`;
+    return result;
+  }
+  const cur = catalog.currency || 'USD';
+  if (cur !== cfg.currency) {
+    result.error = `${family.label} ${cfg.sku} prices are only set in ${cfg.currency}, so it can't be quoted in ${cur} yet. Ask Ops to add ${cur} prices.`;
+    return result;
+  }
+  const per = annual ? '/yr' : '/mo';
+  const natural = bandFor(input.family, result.quantity);
+  const requested = input.tier != null && input.tier !== '' ? toNum(input.tier, null) : null;
+  const options = cfg.bands.filter((b) => !natural || b.from >= natural.from);
+  result.tierOptions = options.map((b) => ({ value: String(b.from), label: `${bandRange(b, units.unit)} — ${formatMoney(b.price)}${per}`, cost: b.price }));
+  if (!natural) {
+    result.error = `Enter how many ${units.unit} to quote.`;
+    return result;
+  }
+  const band = options.find((b) => b.from === requested) || natural;
+  result.chosenTier = band.from;
+  result.bestTier = natural.from;
+  result.cheapestTier = natural.from;
+  result.band = band;
+  result.lines.push(
+    makeLine({
+      family: input.family,
+      kind: 'base',
+      productId: product.id,
+      name: `${product.name} (${formatInt(result.quantity)} ${units.unit})`,
+      sku: product.sku,
+      quantity: 1,
+      unitPrice: band.price,
+      discountPct: result.discountPct,
+      annual,
+      flatPrice: true,
+    })
+  );
+  result.hint = `${formatInt(result.quantity)} ${units.unit}: the ${bandRange(band, units.unit)} band, ${formatMoney(band.price)}${per} flat${band !== natural ? ` (rounded up from the ${bandRange(natural, units.unit)} band)` : ''}.`;
   return result;
 }
 
@@ -895,14 +971,14 @@ export function buildQuote(setup, inputs, rampInput, catalog) {
 
   const rows = (inputs || []).map((input) => {
     let priced = priceProduct(input, priceSetup, catalog);
-    // A Month-to-Month quote is AutoElevate only (the only product with M2M SKUs), with no co-term rows.
+    // A Month-to-Month quote only carries products with M2M SKUs (M2M_FAMILIES), with no co-term rows.
     if (m2m) {
       const fam = rowFamily({ input, priced });
       const name = rowLabel({ input, priced });
       const m2mError = input.coterm
         ? `${name}: co-term isn't available on a Month-to-Month quote.`
         : !M2M_FAMILIES.includes(fam)
-          ? `${name} can't be on a Month-to-Month quote: only AutoElevate has Month-to-Month SKUs. Remove it, or switch SKU pricing to Annual (billed monthly or yearly).`
+          ? `${name} can't be on a Month-to-Month quote: only ${M2M_FAMILIES.map((f) => FAMILIES[f].label).join(' and ')} have Month-to-Month SKUs. Remove it, or switch SKU pricing to Annual (billed monthly or yearly).`
           : '';
       if (m2mError) priced = Object.assign({}, priced, { error: m2mError, lines: [] });
     }
@@ -1082,6 +1158,8 @@ export function lineItemProperties(line, { billing, rampMonths, sessionId, curre
     [LINE_SOURCE_PROPERTY]: LINE_SOURCE_VALUE,
     [LINE_SESSION_PROPERTY]: sessionId,
   };
+  // Band-priced lines (ThreatMate Armor) are one flat price: HubSpot mustn't re-price them from the product's tiers.
+  if (line.flatPrice) props.hs_pricing_model = 'flat';
   // NetSuite auto-split: which product the line belongs to and whether it's New, Upsell or Co-term.
   if (line.qbFamily) props[LINE_FAMILY_PROPERTY] = line.qbFamily;
   if (line.lineType) props[LINE_TYPE_PROPERTY] = line.lineType;

@@ -5,7 +5,7 @@
 // HubSpot (or tag by hand) and re-run. Safe to re-run any time.
 import { writeFileSync } from 'node:fs';
 import { hs, searchAll, apply, csv, HS_PATHS } from './lib/api.mjs';
-import { TIMUS, OPTIMIZE_TDR } from '../shared/config.mjs';
+import { TIMUS, OPTIMIZE_TDR, BAND_PRICING } from '../shared/config.mjs';
 
 // The price book the builder sells from. For a new price book (e.g. the 2027 SKUs) change this one
 // value and run tag-products (dry run, then Apply): the new folders get tagged and the previous
@@ -23,7 +23,13 @@ const FOLDER_RULES = [
   { folder: /^Optimize365/, family: 'optimize365', edition: 'standard' },
   { folder: book('Timus - Advanced'), family: 'timus', edition: 'advanced' },
   { folder: book('Bundles -'), family: 'bundle', edition: 'standard' },
+  // Partner products (Dec 2026).
+  { folder: /^MSP Process$/i, family: 'mspprocess', edition: 'standard' },
+  { folder: /^Black ?point$/i, family: 'blackpoint', edition: 'response' },
+  { folder: /^ThreatMate$/i, family: 'threatmate', edition: 'standard' },
 ];
+// MSP Process Verification Plus: technicians included in the plan (the base SKUs' description says "5 Technicians").
+const MSP_PROCESS_PLAN_TECHNICIANS = 5;
 const SATGAT_TIER = Object.fromEntries(Object.entries(TIMUS.satgatSkuByMinimum).map(([min, sku]) => [sku, Number(min)]));
 
 export function classify(p) {
@@ -36,6 +42,15 @@ export function classify(p) {
   const tags = { qb_family: rule.family, qb_edition: rule.edition };
   if (/1off/i.test(sku)) return { tags, status: 'skip', note: 'one-off SKU' };
   if (rule.edition === 'commit' && /pack/i.test(name)) return { tags, status: 'skip', note: 'legacy user pack in the PB6 folder' };
+
+  if (rule.family === 'mspprocess') return classifyMspProcess(p, name, tags);
+  if (rule.family === 'blackpoint') return classifyBlackpoint(p, name, tags);
+  if (rule.family === 'threatmate') {
+    // Armor: one band-priced product (bands in BAND_PRICING, shared/config.mjs), sold to MSP and Enterprise.
+    if (sku !== BAND_PRICING.threatmate.sku && name !== BAND_PRICING.threatmate.sku) return { tags, status: 'skip', note: 'not the Armor product' };
+    Object.assign(tags, { qb_component: 'base', qb_segment: 'MSP', qb_billing: 'monthly', qb_tier: '1' });
+    return { tags, status: 'ok', note: 'ThreatMate Armor (band prices in config; MSP and Enterprise)' };
+  }
 
   if (rule.family === 'timus') {
     if (sku === TIMUS.minimumSku) Object.assign(tags, { qb_component: 'minimum', qb_tier: '' });
@@ -70,6 +85,34 @@ export function classify(p) {
   return { tags, status: 'ok', note: '' };
 }
 
+// MSP Process Verification Plus: "Verification Plus MSP" / "... ENT" (+ " Month-to-Month") is the 5-technician
+// plan; "Verification Plus Additional Technicians MSP|ENT" (+ " Month-to-Month") is the overage. Annual (billed
+// monthly) unless the name says Month-to-Month. A SKU without MSP or ENT in its name is left out.
+function classifyMspProcess(p, name, tags) {
+  const segment = /\bENT\b|enterprise/i.test(name) ? 'ENT' : /\bMSP\b/.test(name.replace(/^MSP Process/i, '')) ? 'MSP' : null;
+  if (!segment) return { tags, status: 'skip', note: 'no MSP or ENT in the name' };
+  const included = Number(((p.description || '').match(/(\d+)\s+Technicians?/i) || [])[1]) || MSP_PROCESS_PLAN_TECHNICIANS;
+  Object.assign(tags, {
+    qb_component: /additional/i.test(name) ? 'additional' : 'base',
+    qb_segment: segment,
+    qb_billing: /month-to-month/i.test(name) ? 'm2m' : 'monthly',
+    qb_tier: String(/additional/i.test(name) ? MSP_PROCESS_PLAN_TECHNICIANS : included),
+  });
+  return { tags, status: 'ok', note: 'MSP Process Verification Plus' };
+}
+
+// Blackpoint: "Response Bundle Non-Pooled 250 Endpoints", "MDR Essentials 250 Endpoints", "CR Essentials 250 Endpoints".
+// Endpoint packages, Annual (billed monthly), sold to MSP and Enterprise (tagged MSP; the builder serves both).
+// "MDR Essentials No Commit Endpoints" is month-to-month per endpoint, which isn't sold through the builder.
+function classifyBlackpoint(p, name, tags) {
+  if (/no commit/i.test(name)) return { tags, status: 'skip', note: 'no-commit (month-to-month) SKU; Blackpoint is sold Annual only' };
+  const edition = /response bundle/i.test(name) ? 'response' : /^MDR Essentials/i.test(name) ? 'mdr' : /^CR Essentials/i.test(name) ? 'cr' : null;
+  const m = name.match(/(\d+) Endpoints/i);
+  if (!edition || !m) return { tags, status: 'skip', note: 'unrecognised Blackpoint SKU' };
+  Object.assign(tags, { qb_edition: edition, qb_component: 'base', qb_segment: 'MSP', qb_billing: 'monthly', qb_tier: m[1] });
+  return { tags, status: 'ok', note: 'Blackpoint (MSP and Enterprise)' };
+}
+
 export const QB_FIELDS = ['qb_family', 'qb_edition', 'qb_segment', 'qb_billing', 'qb_tier', 'qb_component'];
 
 // What happens to each active product: ok (tag), skip / conflict (left alone), untag (clear old tags).
@@ -101,7 +144,7 @@ export function planTagging(products) {
 async function main() {
   const products = await searchAll('products', {
     filterGroups: [{ filters: [{ propertyName: 'hs_status', operator: 'EQ', value: 'active' }] }],
-    properties: ['name', 'hs_sku', 'hs_folder', 'hs_price_usd', 'recurringbillingfrequency', 'qb_family'],
+    properties: ['name', 'hs_sku', 'hs_folder', 'hs_price_usd', 'recurringbillingfrequency', 'qb_family', 'description'],
   });
   const rows = planTagging(products);
 

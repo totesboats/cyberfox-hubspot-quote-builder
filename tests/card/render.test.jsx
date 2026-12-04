@@ -662,7 +662,7 @@ test('co-term: every active product is added automatically from the company comm
   assert.deepEqual(sent.map((p) => [p.family, !!p.coterm, p.quantity, p.discountPct]), [['autoelevate', true, 1250, 15], ['dns', true, 600, 20], ['password', false, 100, 0]]);
 });
 
-test('Month-to-Month is AutoElevate only: co-term rows leave, only AutoElevate can be added, and Annual brings them back', async () => {
+test('Month-to-Month is AutoElevate and MSP Process only: co-term rows leave, only those can be added, and Annual brings them back', async () => {
   const r = mk();
   const res = withCompany({ activeProducts: ['autoelevate', 'dns'], cotermProducts: ['autoelevate', 'dns'], commits: { ae_agent_commit: '1250', ae_sku_type: 'Standard', dns_device_commit: '600' } }, { pipeline: '917642399' });
   r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: res }));
@@ -674,8 +674,8 @@ test('Month-to-Month is AutoElevate only: co-term rows leave, only AutoElevate c
   await r.waitFor(() => assert.equal(r.find(StepIndicator).props.currentStep, 1));
   assert.equal(r.findAll(Tag).filter((t) => /Co-term/.test(text(t))).length, 0);
   const addLabels = r.findAll(Dropdown.ButtonItem).map((b) => (text(b).match(/"([^"]+)"/) || [])[1]);
-  assert.deepEqual(addLabels, ['AutoElevate']);
-  assert.match(text(r.getRootNode()), /AutoElevate only/);
+  assert.deepEqual(addLabels, ['AutoElevate', 'MSP Process']);
+  assert.match(text(r.getRootNode()), /AutoElevate and MSP Process only/);
   // Back to Annual (billed monthly) on Setup: the co-term rows come back from the company record.
   r.find(Button, (n) => /Back/.test(text(n))).trigger('onClick');
   await r.waitFor(() => assert.equal(r.find(StepIndicator).props.currentStep, 0));
@@ -796,4 +796,35 @@ test('co-term: editing or copying an older quote adds the missing co-terms; Stop
   const tenant = Object.assign({}, initialState, { products: [{ uid: 1, family: 'optimize365', coterm: true, edition: 'tenant', quantity: 7, cotermCounts: { users: 40, tenants: 7 } }] });
   const ent = reducer(tenant, { type: 'setup', patch: { segment: 'ENT' } });
   assert.deepEqual([ent.products[0].edition, ent.products[0].quantity], ['standard', 40]);
+});
+
+test('partner products: ThreatMate Armor band plan, MSP Process starts at 5 technicians, Blackpoint service picker', async () => {
+  const r = mk();
+  const withPartners = Object.assign({}, CATALOG_RESPONSE, {
+    products: CATALOG_RESPONSE.products.concat([
+      prod('Armor', 0, 'threatmate', 'standard', 'MSP', 'monthly', 1),
+      prod('Verification Plus MSP', 150, 'mspprocess', 'standard', 'MSP', 'monthly', 5),
+      prod('Verification Plus Additional Technicians MSP', 15, 'mspprocess', 'standard', 'MSP', 'monthly', 5, 'additional'),
+      prod('Response Bundle Non-Pooled 100 Endpoints', 800, 'blackpoint', 'response', 'MSP', 'monthly', 100),
+    ]),
+  });
+  r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: withPartners }));
+  r.render(<QuoteBuilderApp />);
+  await toProducts(r);
+  addProduct(r, 'ThreatMate');
+  await r.waitFor(() => assert.ok(r.maybeFind(NumberInput, { name: 'qty-1' })));
+  assert.equal(r.find(NumberInput, { name: 'qty-1' }).props.label, 'Total assets');
+  assert.equal(r.find(NumberInput, { name: 'qty-1' }).props.value, 1500);
+  const plan = r.find(Select, { name: 'tier-1' });
+  assert.equal(plan.props.options[0].label, 'Default — band for the count');
+  assert.match(plan.props.options[1].label, /1–1,500 assets — \$799\.00\/mo/);
+  assert.match(text(r.getRootNode()), /1,500 assets: the 1–1,500 assets band, \$799\.00\/mo flat/);
+  addProduct(r, 'MSP Process');
+  await r.waitFor(() => assert.ok(r.maybeFind(NumberInput, { name: 'qty-2' })));
+  assert.equal(r.find(NumberInput, { name: 'qty-2' }).props.value, 5);
+  assert.equal(r.find(NumberInput, { name: 'qty-2' }).props.label, 'Total technicians');
+  addProduct(r, 'Blackpoint');
+  await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'edition-3' })));
+  assert.deepEqual(r.find(Select, { name: 'edition-3' }).props.options.map((o) => o.label), ['Response Bundle (Non-Pooled)', 'MDR Essentials', 'CR Essentials']);
+  assert.equal(r.find(Select, { name: 'edition-3' }).props.label, 'Service');
 });

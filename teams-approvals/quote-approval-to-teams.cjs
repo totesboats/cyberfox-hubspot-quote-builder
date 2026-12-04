@@ -159,9 +159,12 @@ const PRODUCT_GROUPS = [
   { key: 'dns', label: 'DNS Filtering', match: /dns/i },
   { key: 'timus', label: 'Timus SASE', match: /timus|satgat/i },
   { key: 'optimize365', label: 'Optimize365', match: /optimi[sz]e\s*365|optimize|(^|[^a-z])tdr([^a-z]|$)/i },
+  { key: 'mspprocess', label: 'MSP Process', match: /msp process|verification plus/i },
+  { key: 'blackpoint', label: 'Blackpoint', match: /black ?point|mdr essentials|cr essentials|response bundle/i },
+  { key: 'threatmate', label: 'ThreatMate', match: /threat ?mate|(^|[^a-z])armor([^a-z]|$)/i },
   { key: 'other', label: 'Other', match: /$^/ },
 ];
-const MATCH_ORDER = ['timus', 'optimize365', 'dns', 'password', 'autoelevate'];
+const MATCH_ORDER = ['mspprocess', 'blackpoint', 'threatmate', 'timus', 'optimize365', 'dns', 'password', 'autoelevate'];
 
 function productKey(line) {
   const text = `${line.name || ''} ${line.hs_sku || ''}`.replace(/\bRAMP\s*\d*\s+/gi, '');

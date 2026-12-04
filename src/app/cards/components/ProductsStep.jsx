@@ -1,7 +1,7 @@
 import React from 'react';
 import { Accordion, Alert, Button, Checkbox, Dropdown, Flex, Heading, NumberInput, Select, Tag, Text, Tile } from '@hubspot/ui-extensions';
 import { Row, NONE, toSelect, fromSelect } from './Layout.jsx';
-import { AE_FEATURE_TYPES, BILLING, FAMILIES, FAMILY_ORDER, M2M_FAMILIES, OPTIMIZE_TDR, SEGMENTS } from '../lib/config.js';
+import { AE_FEATURE_TYPES, BAND_PRICING, BILLING, FAMILIES, FAMILY_ORDER, M2M_FAMILIES, OPTIMIZE_TDR, SEGMENTS } from '../lib/config.js';
 import { editionsFor, formatMoney, lineTypeLabel, unitsFor } from '../lib/pricing.js';
 import { LineTable } from './LineTable.jsx';
 import { ProductRamp, RampSection } from './RampSection.jsx';
@@ -17,8 +17,9 @@ function StandardFields({ input, priced, family, segment, onUpdate }) {
   const editions = editionsFor(input.family, segment);
   const tdrField = input.family === 'optimize365' && input.edition === OPTIMIZE_TDR.withEdition;
   const tdrTiers = OPTIMIZE_TDR.tiers.map((t) => `${t.from.toLocaleString('en-US')}${t.to == null ? '+' : `–${t.to.toLocaleString('en-US')}`}: ${formatMoney(t.price)}`).join(', ');
+  const banded = !!BAND_PRICING[input.family];
   const tierOptions = priced.tierOptions.length
-    ? [{ label: `Default${priced.bestTier ? ` — ${priced.bestTier.toLocaleString('en-US')} tier` : ''}`, value: NONE }].concat(priced.tierOptions.map((o) => ({ label: o.label, value: String(o.value) })))
+    ? [{ label: banded ? 'Default — band for the count' : `Default${priced.bestTier ? ` — ${priced.bestTier.toLocaleString('en-US')} tier` : ''}`, value: NONE }].concat(priced.tierOptions.map((o) => ({ label: o.label, value: String(o.value) })))
     : [{ label: 'No tiers for this combination', value: NONE }];
   const picker = ae ? (
     <Select
@@ -47,7 +48,7 @@ function StandardFields({ input, priced, family, segment, onUpdate }) {
         <Select
           label="Plan"
           name={`tier-${input.uid}`}
-          tooltip="Highest tier at or below the count, plus additional units. Pick a bigger tier to round up."
+          tooltip={banded ? 'One flat monthly price for the band the count falls in. Pick a bigger band to round up.' : 'Highest tier at or below the count, plus additional units. Pick a bigger tier to round up.'}
           options={tierOptions}
           readOnly={locked}
           value={toSelect(input.tier)}
@@ -262,7 +263,7 @@ export function ProductsStep({ quote, setup, ramp, writes, dealOptions, canRemov
     <Flex direction="column" gap="medium">
       <Flex direction="column" gap="extra-small">
         <Heading>Products & ramp</Heading>
-        <Text variant="microcopy">{`${segment} · ${BILLING[quote.billing].label}${quote.currency && quote.currency !== 'USD' ? ` · ${quote.currency}` : ''}${quote.m2m ? ' · AutoElevate only' : ''}`}</Text>
+        <Text variant="microcopy">{`${segment} · ${BILLING[quote.billing].label}${quote.currency && quote.currency !== 'USD' ? ` · ${quote.currency}` : ''}${quote.m2m ? ` · ${M2M_FAMILIES.map((f) => FAMILIES[f].label).join(' and ')} only` : ''}`}</Text>
       </Flex>
 
       <PrintedReference writes={writes} dealOptions={dealOptions} ramp={ramp} quote={quote} onEdit={onEditSetup} />

@@ -71,6 +71,42 @@ var require_config = __commonJS({
         unitSingular: "Unit",
         editions: [{ value: "standard", label: "One-off" }]
       },
+      // Partner products (Dec 2026): sold through CyberFOX, priced from their own product folders.
+      // MSP Process Verification Plus: a 5-technician plan + Additional Technicians, MSP or Enterprise, Annual (billed
+      // monthly) or Month-to-Month. `overageOnly`: never stack plans; above the plan it's additional technicians.
+      mspprocess: {
+        label: "MSP Process",
+        unit: "technicians",
+        unitSingular: "Technician",
+        defaultQuantity: 5,
+        overageOnly: true,
+        editions: [{ value: "standard", label: "Verification Plus" }]
+      },
+      // Blackpoint: fixed endpoint packages (no overage SKU), Annual (billed monthly). The same SKUs for MSP and
+      // Enterprise (`allSegments`). More endpoints than a package = more packages.
+      blackpoint: {
+        label: "Blackpoint",
+        unit: "endpoints",
+        unitSingular: "Endpoint",
+        defaultQuantity: 100,
+        allSegments: true,
+        pickerLabel: "Service",
+        editions: [
+          { value: "response", label: "Response Bundle (Non-Pooled)" },
+          { value: "mdr", label: "MDR Essentials" },
+          { value: "cr", label: "CR Essentials" }
+        ]
+      },
+      // ThreatMate Armor: one flat monthly price for the asset band the count falls in (BAND_PRICING below), Annual
+      // (billed monthly), MSP and Enterprise.
+      threatmate: {
+        label: "ThreatMate",
+        unit: "assets",
+        unitSingular: "Asset",
+        defaultQuantity: 1500,
+        allSegments: true,
+        editions: [{ value: "standard", label: "Armor" }]
+      },
       bundle: {
         label: "CyberFOX Bundle",
         unit: "users",
@@ -79,7 +115,7 @@ var require_config = __commonJS({
       }
     };
     var OPTIMIZE_RAMP = { family: "optimize365", planMonths: 12, maxMonths: 3 };
-    var FAMILY_ORDER = ["autoelevate", "password", "dns", "timus", "optimize365", "oneoff"];
+    var FAMILY_ORDER = ["autoelevate", "password", "dns", "timus", "optimize365", "mspprocess", "blackpoint", "threatmate", "oneoff"];
     var OPTIMIZE_TDR = {
       edition: "tdr",
       currency: "USD",
@@ -93,6 +129,22 @@ var require_config = __commonJS({
         { from: 15e3, to: 49999, price: 0.5 },
         { from: 5e4, to: null, price: 0.5 }
       ]
+    };
+    var BAND_PRICING = {
+      threatmate: {
+        sku: "Armor",
+        currency: "USD",
+        // the bands below are USD; add a currency here (with its own bands) before quoting it
+        bands: [
+          { from: 1, to: 1500, price: 799 },
+          { from: 1501, to: 2500, price: 899 },
+          { from: 2501, to: 5e3, price: 1199 },
+          { from: 5001, to: 7500, price: 1679 },
+          { from: 7501, to: 1e4, price: 2099 },
+          { from: 10001, to: 15e3, price: 2699 },
+          { from: 15001, to: null, price: 3599 }
+        ]
+      }
     };
     var ONE_OFF_FOLDER = "One-Off SKUs";
     var ONE_OFF_FAMILY_PATTERNS = [
@@ -112,7 +164,7 @@ var require_config = __commonJS({
       annual: { label: "Annual (billed yearly)", frequency: "annually", periodsPerYear: 1 }
     };
     var BILLING_ORDER = ["m2m", "monthly", "annual"];
-    var M2M_FAMILIES = ["autoelevate"];
+    var M2M_FAMILIES = ["autoelevate", "mspprocess"];
     var MAX_RAMP_MONTHS = 12;
     var MAX_RAMP_STAGES = 4;
     var APPROVAL = {
@@ -264,6 +316,9 @@ var require_config = __commonJS({
       dns: "dns",
       timus: "timus",
       optimize365: "optimize",
+      mspprocess: "msp process|verification",
+      blackpoint: "blackpoint",
+      threatmate: "threatmate|armor",
       bundle: "bundle"
     };
     var TEMPLATE_HIDE = ["one off", "one-off", "clone of", "sponsorship", "default "];
@@ -343,7 +398,7 @@ var require_config = __commonJS({
     var RAMP_NAME_PREFIX = "RAMP ";
     var QUOTE_DEFAULTS = { language: "en", currency: "USD", expirationDays: 30, paymentEnabled: false };
     var CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD"];
-    module2.exports = { HS_API_VERSION, HS_PATHS, FAMILIES, OPTIMIZE_RAMP, FAMILY_ORDER, OPTIMIZE_TDR, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, SEGMENTS, BILLING, BILLING_ORDER, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, LINE_SOURCE_PROPERTY: LINE_SOURCE_PROPERTY2, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY: LINE_SESSION_PROPERTY2, LINE_FAMILY_PROPERTY: LINE_FAMILY_PROPERTY2, LINE_TYPE_PROPERTY: LINE_TYPE_PROPERTY2, LINE_TYPES, LINE_TYPE_LABELS, PIPELINE_FAMILY, COMPANY_PRODUCT_STATUS, COTERM_COMMITS, COTERM_PAYMENT_TERMS, COTERM_EXCLUDED_DISTRIBUTORS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, COTERM_REMOVERS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, QUOTE_SESSION_PROPERTY, QUOTE_STATE_PROPERTY, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, QUOTE_EDITABLE_STATUSES, SET_BILLING_DELAY_AFTER_RAMP, TEMPLATE_HINTS, TEMPLATE_HIDE, DEAL_PROPERTIES, PRINTED_DEAL_PROPERTIES, QUOTE_TOKEN_PROPERTIES, ENUM_PROPERTIES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, INVOICE_TERMS_DEFAULT, WRITE_CONTRACT_TERM, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, FALLBACK_OPTIONS, AE_FEATURE_TYPES, AE_FEATURE_TYPES_RETIRED, RAMP_NAME_PREFIX, QUOTE_DEFAULTS, CURRENCIES };
+    module2.exports = { HS_API_VERSION, HS_PATHS, FAMILIES, OPTIMIZE_RAMP, FAMILY_ORDER, OPTIMIZE_TDR, BAND_PRICING, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, SEGMENTS, BILLING, BILLING_ORDER, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, LINE_SOURCE_PROPERTY: LINE_SOURCE_PROPERTY2, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY: LINE_SESSION_PROPERTY2, LINE_FAMILY_PROPERTY: LINE_FAMILY_PROPERTY2, LINE_TYPE_PROPERTY: LINE_TYPE_PROPERTY2, LINE_TYPES, LINE_TYPE_LABELS, PIPELINE_FAMILY, COMPANY_PRODUCT_STATUS, COTERM_COMMITS, COTERM_PAYMENT_TERMS, COTERM_EXCLUDED_DISTRIBUTORS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, COTERM_REMOVERS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, QUOTE_SESSION_PROPERTY, QUOTE_STATE_PROPERTY, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, QUOTE_EDITABLE_STATUSES, SET_BILLING_DELAY_AFTER_RAMP, TEMPLATE_HINTS, TEMPLATE_HIDE, DEAL_PROPERTIES, PRINTED_DEAL_PROPERTIES, QUOTE_TOKEN_PROPERTIES, ENUM_PROPERTIES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, INVOICE_TERMS_DEFAULT, WRITE_CONTRACT_TERM, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, FALLBACK_OPTIONS, AE_FEATURE_TYPES, AE_FEATURE_TYPES_RETIRED, RAMP_NAME_PREFIX, QUOTE_DEFAULTS, CURRENCIES };
   }
 });
 
@@ -351,7 +406,7 @@ var require_config = __commonJS({
 var require_pricing = __commonJS({
   "functions-src/lib/pricing.js"(exports2, module2) {
     "use strict";
-    var { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY: LINE_SOURCE_PROPERTY2, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY: LINE_SESSION_PROPERTY2, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY: LINE_FAMILY_PROPERTY2, LINE_TYPE_PROPERTY: LINE_TYPE_PROPERTY2, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER } = require_config();
+    var { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY: LINE_SOURCE_PROPERTY2, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY: LINE_SESSION_PROPERTY2, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY: LINE_FAMILY_PROPERTY2, LINE_TYPE_PROPERTY: LINE_TYPE_PROPERTY2, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require_config();
     function toNum(v, fallback = 0) {
       const n = typeof v === "number" ? v : parseFloat(v);
       return Number.isFinite(n) ? n : fallback;
@@ -441,15 +496,18 @@ var require_pricing = __commonJS({
           issues.push(`${p.sku || p.id}: qb_tier is empty`);
           continue;
         }
-        const key = catalogKey(p.family, p.edition, p.segment, p.billing);
         const slot = p.component === "additional" ? "additional" : "base";
-        tiers[key] = tiers[key] || {};
-        tiers[key][p.tier] = tiers[key][p.tier] || {};
-        if (tiers[key][p.tier][slot]) {
-          issues.push(`Two ${slot} SKUs for ${key} tier ${p.tier}: ${tiers[key][p.tier][slot].sku} and ${p.sku}`);
-          continue;
+        const segments = FAMILIES[p.family].allSegments ? SEGMENTS.map((s) => s.value) : [p.segment];
+        for (const segment of segments) {
+          const key = catalogKey(p.family, p.edition, segment, p.billing);
+          tiers[key] = tiers[key] || {};
+          tiers[key][p.tier] = tiers[key][p.tier] || {};
+          if (tiers[key][p.tier][slot]) {
+            issues.push(`Two ${slot} SKUs for ${key} tier ${p.tier}: ${tiers[key][p.tier][slot].sku} and ${p.sku}`);
+            continue;
+          }
+          tiers[key][p.tier][slot] = p;
         }
-        tiers[key][p.tier][slot] = p;
       }
       oneOffs.sort((a, b) => a.name.localeCompare(b.name));
       return { tiers, timus, oneOffs, issues, currency: cur };
@@ -493,6 +551,13 @@ var require_pricing = __commonJS({
       if (!n) return null;
       return OPTIMIZE_TDR.tiers.find((t) => n >= t.from && (t.to == null || n <= t.to)) || null;
     }
+    function bandFor(familyKey, count) {
+      const cfg = BAND_PRICING[familyKey];
+      const n = Math.max(0, Math.round(toNum(count)));
+      if (!cfg || !n) return null;
+      return cfg.bands.find((b) => n >= b.from && (b.to == null || n <= b.to)) || null;
+    }
+    var bandRange = (b, unit) => `${formatInt(b.from)}${b.to == null ? "+" : `\u2013${formatInt(b.to)}`} ${unit}`;
     function makeLine(fields) {
       const gross = round2(fields.quantity * fields.unitPrice);
       const net = round2(gross * (1 - fields.discountPct / 100));
@@ -555,6 +620,7 @@ var require_pricing = __commonJS({
       }
       if (input.family === "timus") return priceTimus(input, setup, catalog, result);
       if (input.family === "oneoff") return priceOneOff(input, catalog, result);
+      if (BAND_PRICING[input.family]) return priceBand(input, setup, catalog, result);
       const edition = effectiveEdition(input);
       const units = unitsFor(input.family, edition);
       const editionDef = family.editions.find((e) => e.value === edition);
@@ -593,6 +659,10 @@ var require_pricing = __commonJS({
       }
       result.bestTier = best.tier;
       result.cheapestTier = cheapest.tier;
+      if (family.overageOnly && !chosen.additional && quantity > chosen.tier) {
+        result.error = `${family.label} has no additional-${units.unitSingular.toLowerCase()} SKU for ${setup.segment} ${billingLabel.toLowerCase()}, so it can't go above ${formatInt(chosen.tier)} ${units.unit}. Lower the count or change SKU pricing.`;
+        return result;
+      }
       result.lines.push(
         makeLine({
           family: input.family,
@@ -659,6 +729,56 @@ var require_pricing = __commonJS({
         const range = `${formatInt(tier.from)}${tier.to == null ? "+" : `\u2013${formatInt(tier.to)}`}`;
         result.hint = `${result.hint} TDR: ${formatInt(tdrUsers)} users at ${formatMoney(tier.price)} (${range} tier).`.trim();
       }
+      return result;
+    }
+    function priceBand(input, setup, catalog, result) {
+      const family = FAMILIES[input.family];
+      const cfg = BAND_PRICING[input.family];
+      const units = unitsFor(input.family, input.edition || family.editions[0].value);
+      const billingLabel = (BILLING[setup.billing] || {}).label || setup.billing;
+      const key = catalogKey(input.family, input.edition || family.editions[0].value, setup.segment, setup.billing);
+      const slot = Object.values(catalog.tiers[key] || {}).find((t) => t.base);
+      const product = slot && slot.base;
+      const annual = setup.billing === "annual";
+      result.annual = annual;
+      if (!product) {
+        result.error = `No ${setup.segment} ${billingLabel.toLowerCase()} SKU exists for ${family.label}. Change SKU pricing on Setup.`;
+        return result;
+      }
+      const cur = catalog.currency || "USD";
+      if (cur !== cfg.currency) {
+        result.error = `${family.label} ${cfg.sku} prices are only set in ${cfg.currency}, so it can't be quoted in ${cur} yet. Ask Ops to add ${cur} prices.`;
+        return result;
+      }
+      const per = annual ? "/yr" : "/mo";
+      const natural = bandFor(input.family, result.quantity);
+      const requested = input.tier != null && input.tier !== "" ? toNum(input.tier, null) : null;
+      const options = cfg.bands.filter((b) => !natural || b.from >= natural.from);
+      result.tierOptions = options.map((b) => ({ value: String(b.from), label: `${bandRange(b, units.unit)} \u2014 ${formatMoney(b.price)}${per}`, cost: b.price }));
+      if (!natural) {
+        result.error = `Enter how many ${units.unit} to quote.`;
+        return result;
+      }
+      const band = options.find((b) => b.from === requested) || natural;
+      result.chosenTier = band.from;
+      result.bestTier = natural.from;
+      result.cheapestTier = natural.from;
+      result.band = band;
+      result.lines.push(
+        makeLine({
+          family: input.family,
+          kind: "base",
+          productId: product.id,
+          name: `${product.name} (${formatInt(result.quantity)} ${units.unit})`,
+          sku: product.sku,
+          quantity: 1,
+          unitPrice: band.price,
+          discountPct: result.discountPct,
+          annual,
+          flatPrice: true
+        })
+      );
+      result.hint = `${formatInt(result.quantity)} ${units.unit}: the ${bandRange(band, units.unit)} band, ${formatMoney(band.price)}${per} flat${band !== natural ? ` (rounded up from the ${bandRange(natural, units.unit)} band)` : ""}.`;
       return result;
     }
     var entered = (v) => v !== "" && v !== null && v !== void 0 && Number.isFinite(Number(v));
@@ -1014,7 +1134,7 @@ var require_pricing = __commonJS({
         if (m2m) {
           const fam = rowFamily({ input, priced });
           const name = rowLabel({ input, priced });
-          const m2mError = input.coterm ? `${name}: co-term isn't available on a Month-to-Month quote.` : !M2M_FAMILIES.includes(fam) ? `${name} can't be on a Month-to-Month quote: only AutoElevate has Month-to-Month SKUs. Remove it, or switch SKU pricing to Annual (billed monthly or yearly).` : "";
+          const m2mError = input.coterm ? `${name}: co-term isn't available on a Month-to-Month quote.` : !M2M_FAMILIES.includes(fam) ? `${name} can't be on a Month-to-Month quote: only ${M2M_FAMILIES.map((f) => FAMILIES[f].label).join(" and ")} have Month-to-Month SKUs. Remove it, or switch SKU pricing to Annual (billed monthly or yearly).` : "";
           if (m2mError) priced = Object.assign({}, priced, { error: m2mError, lines: [] });
         }
         const usable = !priced.error && priced.lines.length > 0;
@@ -1174,6 +1294,7 @@ var require_pricing = __commonJS({
         [LINE_SOURCE_PROPERTY2]: LINE_SOURCE_VALUE,
         [LINE_SESSION_PROPERTY2]: sessionId
       };
+      if (line.flatPrice) props.hs_pricing_model = "flat";
       if (line.qbFamily) props[LINE_FAMILY_PROPERTY2] = line.qbFamily;
       if (line.lineType) props[LINE_TYPE_PROPERTY2] = line.lineType;
       if (billing === "m2m" && !line.ramp) {
@@ -1316,7 +1437,7 @@ var require_pricing = __commonJS({
       if (ramp.enabled && (Array.isArray(ramp.stages) ? ramp.stages.length : ramp.months)) checkStages(Array.isArray(ramp.stages) ? ramp.stages : [ramp], "ramp");
       return errors;
     }
-    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, validateSubmission };
+    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, validateSubmission };
   }
 });
 

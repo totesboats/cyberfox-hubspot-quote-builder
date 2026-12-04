@@ -150,3 +150,16 @@ test('no discount: just the net price', () => {
   assert.deepEqual(priceCell(line('DNS')), { listPrice: '', discountLabel: '', netPrice: '$100.00 / month' });
   assert.equal(priceCell(line('Onboarding', { recurringbillingfrequency: undefined, price: 500, amount: 500 })).netPrice, '$500.00');
 });
+
+test('partner products get their own tables (Dec 2026)', () => {
+  assert.equal(productKeyFor(line('Verification Plus MSP')), 'mspprocess');
+  assert.equal(productKeyFor(line('Verification Plus Additional Technicians ENT Month-to-Month')), 'mspprocess');
+  assert.equal(productKeyFor(line('Response Bundle Non-Pooled 100 Endpoints')), 'blackpoint');
+  assert.equal(productKeyFor(line('MDR Essentials 250 Endpoints')), 'blackpoint');
+  assert.equal(productKeyFor(line('CR Essentials 250 Endpoints')), 'blackpoint');
+  assert.equal(productKeyFor(line('Armor (2,000 assets)', { hs_sku: 'Armor' })), 'threatmate');
+  assert.equal(productKeyFor(line('RAMP Armor (2,000 assets)', { hs_sku: 'Armor' })), 'threatmate');
+  // Existing products are unaffected.
+  assert.equal(productKeyFor(line('AutoElevate 500 Agent Plan 2026')), 'autoelevate');
+  assert.equal(productKeyFor(line('CyberFOX DNS Filtering 1500 Device Plan 2026')), 'dns');
+});
