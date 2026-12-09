@@ -128,7 +128,7 @@ export function RampSection({ quote, onClear }) {
         <Flex justify="between" align="start" gap="small" wrap>
           <Flex direction="column" gap="extra-small">
             <Heading>Ramp & schedule</Heading>
-            <Text variant="microcopy">{`${length} · ramps of ${APPROVAL.rampMonthsThreshold}+ months need approval`}</Text>
+            <Text variant="microcopy">{`${length} · ramps need approval: up to ${APPROVAL.opsRampAboveMonths} months the sales manager, longer Ops only`}</Text>
           </Flex>
           <Button variant="secondary" size="sm" onClick={onClear}>
             Remove all ramps

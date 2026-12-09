@@ -100,7 +100,8 @@ test('card renders, prices AutoElevate, ramps, and submits', async () => {
   r.find(Checkbox, { name: 'ramp-1' }).trigger('onChange', true);
   await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'rampMonths-1-1' })));
   r.find(Select, { name: 'rampMonths-1-1' }).trigger('onChange', 3);
-  await r.waitFor(() => assert.equal(r.find(StatusTag).text, 'Auto-approved')); // 3 months is under the 4+ month rule
+  // Dec 2026: any ramp needs approval; 3 months is the sales manager's tier.
+  await r.waitFor(() => assert.equal(r.find(StatusTag).text, 'Needs approval · Tina Harvey (MSP Sales Manager)'));
   const stats = r.findAll(StatisticsItem).map((s) => [s.props.label, s.props.number]);
   assert.deepEqual(stats, [['MRR (full plan)', '$1,181.25'], ['First 12 months', '$10,631'], ['Total contract value', '$14,175'], ['Savings vs list', '$5,513']]);
 

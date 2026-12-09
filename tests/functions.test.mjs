@@ -186,7 +186,9 @@ test('submit writes deal lines, quote copies, quote and deal fields; replaces on
   assert.equal(res.lineCount, 4);
   assert.equal(res.title, 'Example MSP - AutoElevate + 3 Month Ramp');
   assert.equal(res.quoteUrl, 'https://app.hubspot.com/quote/2585282/editor/Q1/content'); // CPQ quotes open in the quote editor
-  assert.equal(res.approval.required, false); // 3-month ramp, 10% discount: under both approval rules
+  // 3-month ramp and 10% discount: sales manager approval (Dec 2026 rules), not Ops.
+  assert.equal(res.approval.required, true);
+  assert.equal(res.approval.level, 'manager');
   assert.ok(log.every((l) => l.auth === 'Bearer test-token'));
 
   const creates = log.filter((l) => l.path === '/crm/objects/2026-09/line_items/batch/create');

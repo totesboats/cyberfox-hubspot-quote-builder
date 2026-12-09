@@ -221,14 +221,25 @@ the card no longer sits open in the channel.
      the card's message ID until someone clicks, hence the lookup.
   2. **Close card**: the done card with "Approved in HubSpot, so this card was closed." (green), "Changes
      requested in HubSpot..." or "No longer pending approval (now DRAFT in HubSpot)..." (yellow).
-  3. **End run** (Terminate, Succeeded), which also stops the wait for a click.
+  3. Sets **closedHere** and leaves the loop; **Closed in HubSpot** (after the loop) then runs **End run**
+     (Terminate, Succeeded), which also stops the wait for a click. (Terminate isn't allowed inside a Do until.)
 - If the card isn't found (for example it's far down a busy channel) or the lookup fails, the watcher stops
   (**stopWatch**) and nothing else changes: a later click gets the usual "No longer pending approval" card.
-- Variables: **done** (as before), **busy** (set right after a click, cleared before each card is posted) and
-  **stopWatch**. **Finished** (Terminate, Succeeded) runs after **Until handled** so a Teams click ends the run
+- Variables: **done** (as before), **busy** (set right after a click, cleared before each card is posted),
+  **stopWatch** and **closedHere**. **Finished** (Terminate, Succeeded) runs after **Until handled** so a Teams click ends the run
   right away instead of waiting out the watcher's 5-minute pause.
 - The watcher runs for up to 30 days (5,000 checks), the same as the card.
 - The rep isn't messaged for approvals in HubSpot: HubSpot sends its own notification there.
+
+## Approval tiers, Dec 2026
+
+The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow
+just checks the clicker against `allowedApprovers`.
+- Any discount up to 30% or a ramp up to 4 months: the routed sales manager or Ops. Over 30% or over 4 months:
+  Ops only (Trevor, Harry, Alex, Anthony); the card says "Ops only" and @mentions all four.
+- A quote's owner can't approve it unless they're in Ops.
+- **Not an approver** now shows the code step's `notApproverText` ("... It needs Ops (Trevor, Harry, Alex or
+  Anthony) because ..." or "... It needs Tina Harvey or Ops ..."), with the old wording as a fallback.
 
 ## Later: secret header
 When Owen creates `quote-approval-flow-key` in Key Vault:

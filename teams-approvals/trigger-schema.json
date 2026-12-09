@@ -65,6 +65,12 @@
     },
     "noteCardJson": {
       "type": "string"
+    },
+    "level": {
+      "type": "string"
+    },
+    "notApproverText": {
+      "type": "string"
     }
   },
   "required": [

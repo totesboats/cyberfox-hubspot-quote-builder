@@ -9,7 +9,7 @@ const { _test: T } = require('../teams-approvals/quote-approval-to-teams.cjs');
 const line = (over) => Object.assign({ name: 'AutoElevate 1000 Agent Plan 2026', hs_sku: 'AE-1000', quantity: '1', price: '1050', amount: '1050', recurringbillingfrequency: 'monthly', hs_recurring_billing_period: 'P12M', hs_position_on_quote: '2' }, over);
 
 // A fake HubSpot + Power Automate.
-function fakeApis({ salesTeam = 'MSP', ownerId = '77', lines } = {}) {
+function fakeApis({ salesTeam = 'MSP', ownerId = '77', lines, disc = '35' } = {}) {
   const calls = [];
   const owners = {
     77: { id: '77', firstName: 'Riley', lastName: 'Rep', email: 'Riley.Rep@cyberfox.com' },
@@ -23,7 +23,7 @@ function fakeApis({ salesTeam = 'MSP', ownerId = '77', lines } = {}) {
   };
   const items = lines || [
     line({ id: 'L1', name: 'RAMP AutoElevate 1000 Agent Plan 2026', ramp: 'true', hs_discount_percentage: '100', amount: '0', hs_recurring_billing_period: 'P4M', approval_ramp_months: '4', approval_discount: '0', hs_position_on_quote: '1' }),
-    line({ id: 'L2', hs_discount_percentage: '35', amount: '682.5', approval_discount: '35' }),
+    line({ id: 'L2', hs_discount_percentage: disc, amount: String(1050 * (1 - Number(disc) / 100)), approval_discount: disc }),
   ];
   const fetchImpl = async (url, init = {}) => {
     const u = new URL(url);
@@ -66,9 +66,19 @@ test('teams approvals: posts the quote overview, line items and Approved button 
   assert.deepEqual(sent.body, JSON.parse(JSON.stringify(payload)));
   assert.equal(payload.quoteTitle, 'Example MSP - AutoElevate');
   assert.equal(payload.quoteUrl, 'https://app.hubspot.com/quote/2585282/editor/Q9/content');
-  assert.deepEqual(payload.reasons, ['35% discount on AutoElevate 1000 Agent Plan 2026', '4-month ramp']);
-  assert.deepEqual(payload.routedApprover, { name: 'Tina Harvey', email: 'tina@example.com' });
-  assert.deepEqual(payload.allowedApprovers, ['tina@example.com', 'trevor@example.com', 'harry@example.com', 'alex@example.com', 'anthony@example.com']);
+  // 35% is over 30%: Ops only (Dec 2026), so the sales manager isn't routed or allowed.
+  assert.deepEqual(payload.reasons, ['35% discount on AutoElevate 1000 Agent Plan 2026 (over 30%: Ops only)', '4-month ramp']);
+  assert.equal(payload.level, 'ops');
+  assert.equal(payload.routedApprover, null);
+  assert.deepEqual(payload.allowedApprovers, ['trevor@example.com', 'harry@example.com', 'alex@example.com', 'anthony@example.com']);
+  assert.match(payload.notApproverText, /^can't approve or reject this quote\. It needs Ops \(Trevor, Harry, Alex or Anthony\) because it has a discount over 30% or a ramp over 4 months/);
+  // 20% with the 4-month ramp: the sales manager or Ops.
+  const mgr = await T.run('Q9', ENV, fakeApis({ disc: '20' }).fetchImpl);
+  assert.equal(mgr.level, 'manager');
+  assert.deepEqual(mgr.reasons, ['20% discount on AutoElevate 1000 Agent Plan 2026', '4-month ramp']);
+  assert.deepEqual(mgr.routedApprover, { name: 'Tina Harvey', email: 'tina@example.com' });
+  assert.deepEqual(mgr.allowedApprovers, ['tina@example.com', 'trevor@example.com', 'harry@example.com', 'alex@example.com', 'anthony@example.com']);
+  assert.match(mgr.notApproverText, /It needs Tina Harvey or Ops, and a quote's owner can't approve it unless they're in Ops/);
   assert.equal(payload.ownerEmail, 'riley.rep@cyberfox.com');
   // Every HubSpot call used the token and the 2026-09 API.
   assert.ok(calls.filter((c) => c.host === 'api.hubapi.com').every((c) => c.auth === 'Bearer test-token'));
@@ -85,7 +95,7 @@ test('teams approvals: posts the quote overview, line items and Approved button 
   assert.equal(reason.id, 'reason');
   assert.equal(reason.isMultiline, true);
   const text = JSON.stringify(card);
-  for (const s of ['Quote approval needed', 'Example MSP', 'Riley Rep', 'Tina Harvey or Ops', '$682.50', '16 Months', 'Month-to-Month · Credit Card', 'Due Upon Receipt', '2026-12-19', 'Needs approval for: 35% discount', 'RAMP AutoElevate', 'Qty 1 · $1,050.00 each · 35% off · 12 mo', 'Qty 1 · $1,050.00 each · 100% off · 4 mo', '$682.50/mo']) {
+  for (const s of ['Quote approval needed', 'Example MSP', 'Riley Rep', 'Ops only', '$682.50', '16 Months', 'Month-to-Month · Credit Card', 'Due Upon Receipt', '2026-12-19', 'Needs approval for: 35% discount', 'RAMP AutoElevate', 'Qty 1 · $1,050.00 each · 35% off · 12 mo', 'Qty 1 · $1,050.00 each · 100% off · 4 mo', '$682.50/mo']) {
     assert.ok(text.includes(s), `card shows ${s}`);
   }
   // Line items in quote order (the ramp line, position 1, first), stacked so they fit a phone: no fixed-width
@@ -127,8 +137,8 @@ test('teams approvals: the code step file is plain ASCII (safe to copy through W
   assert.deepEqual(bad, [], 'non-ASCII characters in quote-approval-to-teams.cjs');
 });
 
-test('teams approvals: the routed approver is @mentioned on the open card only', async () => {
-  const payload = await T.run('Q9', ENV, fakeApis().fetchImpl);
+test('teams approvals: the routed approver is @mentioned on the open card only; Ops-only quotes tag every Ops approver', async () => {
+  const payload = await T.run('Q9', ENV, fakeApis({ disc: '20' }).fetchImpl);
   const card = payload.card;
   assert.deepEqual(card.msteams.entities, [{ type: 'mention', text: '<at>Tina Harvey</at>', mentioned: { id: 'tina@example.com', name: 'Tina Harvey' } }]);
   const line = card.body.find((b) => b.type === 'TextBlock' && b.text.includes('<at>'));
@@ -137,32 +147,51 @@ test('teams approvals: the routed approver is @mentioned on the open card only',
   assert.ok(!payload.doneCardJson.includes('<at>') && !payload.noteCardJson.includes('<at>'));
   assert.equal(JSON.parse(payload.doneCardJson).msteams.entities, undefined);
   // No routed approver (unknown sales team): no mention.
-  const none = await T.run('Q9', ENV, fakeApis({ salesTeam: '' }).fetchImpl);
+  const none = await T.run('Q9', ENV, fakeApis({ salesTeam: '', disc: '20' }).fetchImpl);
   assert.ok(!none.cardJson.includes('<at>') && !none.card.msteams.entities);
+  // Ops only: all four Ops approvers are tagged, and the card says Ops only.
+  const ops = await T.run('Q9', ENV, fakeApis().fetchImpl);
+  assert.deepEqual(ops.card.msteams.entities.map((e) => e.mentioned.id), ['trevor@example.com', 'harry@example.com', 'alex@example.com', 'anthony@example.com']);
+  const opsLine = ops.card.body.find((b) => b.type === 'TextBlock' && b.text.includes('<at>'));
+  assert.equal(opsLine.text, '<at>Trevor Brown</at>, <at>Harry Lampert</at>, <at>Alex Munson</at> and <at>Anthony Bellini</at>, this quote needs Ops approval.');
+  assert.ok(ops.cardJson.includes('"title":"Approver","value":"Ops only"'));
 });
 
-test('teams approvals: routes ENT to Adam and AM to Julie; the quote owner can never approve their own quote', async () => {
-  const ent = await T.run('Q9', ENV, fakeApis({ salesTeam: 'ENT' }).fetchImpl);
+test('teams approvals: routes ENT to Adam and AM to Julie; owners can\'t approve their own quote unless they\'re in Ops', async () => {
+  const ent = await T.run('Q9', ENV, fakeApis({ salesTeam: 'ENT', disc: '20' }).fetchImpl);
   assert.equal(ent.routedApprover.name, 'Adam Friedman');
-  const am = await T.run('Q9', ENV, fakeApis({ salesTeam: 'AM' }).fetchImpl);
+  const am = await T.run('Q9', ENV, fakeApis({ salesTeam: 'AM', disc: '20' }).fetchImpl);
   assert.equal(am.routedApprover.name, 'Julie Webb');
-  // Ops member Alex builds a quote for a rep: Alex owns it, so Alex isn't in the allowed list.
-  const ownQuote = await T.run('Q9', ENV, fakeApis({ ownerId: '16957424' }).fetchImpl);
-  assert.ok(!ownQuote.allowedApprovers.includes('alex@example.com'));
+  // Ops member Alex builds a quote for a rep: Alex owns it and can still approve it (Dec 2026).
+  const ownQuote = await T.run('Q9', ENV, fakeApis({ ownerId: '16957424', disc: '20' }).fetchImpl);
+  assert.ok(ownQuote.allowedApprovers.includes('alex@example.com'));
   assert.ok(ownQuote.allowedApprovers.includes('tina@example.com'));
+  // Tina owns a quote on her own team: she can't approve it; Ops can.
+  const tinaOwns = await T.run('Q9', ENV, fakeApis({ ownerId: '52200549', disc: '20' }).fetchImpl);
+  assert.ok(!tinaOwns.allowedApprovers.includes('tina@example.com'));
+  assert.equal(tinaOwns.allowedApprovers.length, 4);
+  // A rep's own quote: the rep was never an approver.
+  const repOwns = await T.run('Q9', ENV, fakeApis({ disc: '20' }).fetchImpl);
+  assert.ok(!repOwns.allowedApprovers.includes('riley.rep@cyberfox.com'));
   // Unknown sales team: Ops only.
-  const none = await T.run('Q9', ENV, fakeApis({ salesTeam: '' }).fetchImpl);
+  const none = await T.run('Q9', ENV, fakeApis({ salesTeam: '', disc: '20' }).fetchImpl);
   assert.equal(none.routedApprover, null);
   assert.equal(none.allowedApprovers.length, 4);
 });
 
-test('teams approvals: reasons follow the approval policy (30%+ discount, 4+ month ramp)', () => {
-  assert.deepEqual(T.approvalReasons([line({ hs_discount_percentage: '29.99' })]), []);
-  assert.deepEqual(T.approvalReasons([line({ hs_discount_percentage: '30' })]), ['30% discount on AutoElevate 1000 Agent Plan 2026']);
-  // A 100% ramp line is not a "discount"; a 3-month ramp is under the threshold.
-  assert.deepEqual(T.approvalReasons([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P3M' })]), []);
-  // Hand-built quote (no builder properties): ramp read from the RAMP line's term.
-  assert.deepEqual(T.approvalReasons([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P4M' })]), ['4-month ramp']);
+test('teams approvals: approval tiers (Dec 2026): any discount or ramp; over 30% / over 4 months is Ops only', () => {
+  const needs = (ls) => T.approvalNeeds(ls);
+  assert.deepEqual(needs([line({ hs_discount_percentage: '0' })]), { level: 'none', reasons: [] });
+  assert.deepEqual(needs([line({ hs_discount_percentage: '5' })]), { level: 'manager', reasons: ['5% discount on AutoElevate 1000 Agent Plan 2026'] });
+  assert.equal(needs([line({ hs_discount_percentage: '30' })]).level, 'manager');
+  assert.deepEqual(needs([line({ hs_discount_percentage: '30.5' })]).reasons, ['30.5% discount on AutoElevate 1000 Agent Plan 2026 (over 30%: Ops only)']);
+  assert.equal(needs([line({ hs_discount_percentage: '30.5' })]).level, 'ops');
+  // A 100% ramp line is a ramp, not a discount. Hand-built quotes: ramp read from the RAMP line's term.
+  assert.deepEqual(needs([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P3M' })]), { level: 'manager', reasons: ['3-month ramp'] });
+  assert.equal(needs([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P4M' })]).level, 'manager');
+  assert.deepEqual(needs([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P5M' })]), { level: 'ops', reasons: ['5-month ramp (over 4 months: Ops only)'] });
+  // Co-term discounts never count, even on hand-built lines.
+  assert.equal(needs([line({ hs_discount_percentage: '45', qb_line_type: 'coterm' })]).level, 'none');
 });
 
 test('teams approvals: long quotes are trimmed on the card; foreign currency shows its code', () => {
@@ -218,7 +247,7 @@ test('teams approvals: main returns the outputs (Node 24 style) and also calls a
     const result = await mod.main({ object: { objectId: 'Q9' } }, (r) => { called = r; });
     assert.deepEqual(called, result);
     assert.equal(result.outputFields.posted, 'dry-run');
-    assert.equal(result.outputFields.approver, 'Tina Harvey');
+    assert.equal(result.outputFields.approver, 'Ops only'); // 35% is over 30%
     const noCallback = await mod.main({ object: { objectId: 'Q9' } });
     assert.equal(noCallback.outputFields.lines, 2);
   } finally {

@@ -25,11 +25,13 @@ const CONFIG = {
     ENT: 189572944, // Adam Friedman
     AM: 94415503, // Julie Webb
   },
-  // Ops can approve any quote (fallback approvers).
+  // Ops can approve any quote, including their own; they're the only approvers of Ops-only quotes.
   opsApprovers: [203165110, 2100374439, 16957424, 52200551], // Trevor Brown, Harry Lampert, Alex Munson, Anthony Bellini
-  // Approval policy, shown on the card as the reason. Keep in step with the Quote Approval Workflow.
-  discountThreshold: 30, // percent, on non-ramp lines
-  rampThresholdMonths: 4, // total ramp length
+  // Approval policy (Dec 2026; keep in step with the Quote Approval Workflow and the Quote Builder's APPROVAL):
+  // any discount up to 30% or a ramp up to 4 months = sales manager or Ops; over 30% or over 4 months = Ops only.
+  // Ramp lines count as the ramp, not a discount; co-term lines never count.
+  opsDiscountAbove: 30, // percent
+  opsRampAboveMonths: 4, // total ramp length
   maxLinesOnCard: 25,
 };
 
@@ -127,28 +129,32 @@ function per(line) {
   return { monthly: '/mo', annually: '/yr', quarterly: '/qtr' }[line.recurringbillingfrequency] || '';
 }
 
-// Why the quote needs approval, from the line items (same policy as the Quote Approval Workflow).
-function approvalReasons(lines) {
+// Why the quote needs approval and at which tier, from the line items (same policy as the Quote Approval
+// Workflow): { level: 'none' | 'manager' | 'ops', reasons }.
+function approvalNeeds(lines) {
   const reasons = [];
   let maxDiscount = 0;
   let maxDiscountLine = null;
   for (const l of lines) {
-    if (isRamp(l)) continue;
+    if (isRamp(l) || isCoterm(l)) continue;
     const d = l.approval_discount != null && l.approval_discount !== '' ? num(l.approval_discount) : num(l.hs_discount_percentage);
     if (d > maxDiscount) {
       maxDiscount = d;
       maxDiscountLine = l;
     }
   }
-  if (maxDiscount >= CONFIG.discountThreshold) reasons.push(`${maxDiscount}% discount on ${maxDiscountLine.name}`);
+  const opsDiscount = maxDiscount > CONFIG.opsDiscountAbove;
+  if (maxDiscount > 0) reasons.push(`${maxDiscount}% discount on ${maxDiscountLine.name}${opsDiscount ? ` (over ${CONFIG.opsDiscountAbove}%: Ops only)` : ''}`);
   let ramp = 0;
   for (const l of lines) {
     const r = num(l.approval_ramp_months) || (isRamp(l) ? termMonths(l) || 0 : 0);
     if (r > ramp) ramp = r;
   }
-  if (ramp >= CONFIG.rampThresholdMonths) reasons.push(`${ramp}-month ramp`);
-  return reasons;
+  const opsRamp = ramp > CONFIG.opsRampAboveMonths;
+  if (ramp > 0) reasons.push(`${ramp}-month ramp${opsRamp ? ` (over ${CONFIG.opsRampAboveMonths} months: Ops only)` : ''}`);
+  return { level: opsDiscount || opsRamp ? 'ops' : reasons.length ? 'manager' : 'none', reasons };
 }
+const approvalReasons = (lines) => approvalNeeds(lines).reasons;
 
 // Line items by product, like the "Line items by product" quote module (quote-modules/.../productGroups.js;
 // keep the two in step, tests/teams-approvals.test.mjs checks they agree). Copied here because the workflow
@@ -216,7 +222,9 @@ const REASON_INPUT = 'reason';
 // (who approved and when, or why not) in place of the Approved button; the flow swaps it into the same tile.
 function buildCard(d, mode = 'open') {
   const done = mode === 'done';
-  const mention = approverMention(d.approverName, d.approverEmail);
+  // Tag who needs to act: the routed sales manager, or every Ops approver on an Ops-only quote.
+  const opsOnly = d.level === 'ops';
+  const mention = opsOnly ? mentionAll(d.opsPeople) : mentionAll([{ name: d.approverName, email: d.approverEmail }]);
   const currency = d.currency;
   // Line items are stacked, not a 6-column table: fixed-width columns squeeze the product name to nothing on a
   // phone. Each line: product name and Net on one row (Net sized to fit), then qty, unit price, discount and term
@@ -256,7 +264,7 @@ function buildCard(d, mode = 'open') {
     ['Deal', d.dealName],
     ['Rep (quote owner)', d.ownerName],
     ['Sales team', d.salesTeam],
-    ['Approver', d.approverName ? `${d.approverName} or Ops` : 'Ops'],
+    ['Approver', opsOnly ? 'Ops only' : d.approverName ? `${d.approverName} or Ops` : 'Ops'],
     ['Quote amount', money(d.amount, currency) + (currency && currency !== 'USD' ? ` (${currency})` : '')],
     ['Agreement length', d.agreementLength],
     ['Payment', [d.paymentTerms, d.paymentMethod].filter(Boolean).join(' \u00b7 ')],
@@ -270,7 +278,9 @@ function buildCard(d, mode = 'open') {
     done ? { type: 'TextBlock', text: STATUS, wrap: true, weight: 'Bolder', color: STATUS_COLOR, spacing: 'Small' } : null,
     // Tag the routed approver so they get a Teams notification, not just a channel post (open card only, so an
     // update after a click doesn't ping them again).
-    !done && mention ? { type: 'TextBlock', text: `${mention.text}, this quote needs your approval (or anyone in Ops).`, wrap: true, spacing: 'Small' } : null,
+    !done && mention
+      ? { type: 'TextBlock', text: opsOnly ? `${mention.text}, this quote needs Ops approval.` : `${mention.text}, this quote needs your approval (or anyone in Ops).`, wrap: true, spacing: 'Small' }
+      : null,
     d.reasons.length ? { type: 'TextBlock', text: `Needs approval for: ${d.reasons.join('; ')}`, wrap: true, color: 'Warning' } : null,
     { type: 'FactSet', facts: facts.map(([title, value]) => ({ title, value: String(value) })) },
     { type: 'TextBlock', text: 'Line items', weight: 'Bolder', spacing: 'Large' },
@@ -285,7 +295,7 @@ function buildCard(d, mode = 'open') {
     type: 'AdaptiveCard',
     $schema: 'http://adaptivecards.io/schemas/adaptive-card.json',
     version: '1.4',
-    msteams: Object.assign({ width: 'Full' }, !done && mention ? { entities: [mention.entity] } : {}),
+    msteams: Object.assign({ width: 'Full' }, !done && mention ? { entities: mention.entities } : {}),
     body,
     actions: [
       done ? null : { type: 'Action.Submit', title: 'Approved', style: 'positive', data: { action: 'approve', quoteId: d.quoteId } },
@@ -300,6 +310,15 @@ function approverMention(name, email) {
   if (!name || !email) return null;
   const text = `<at>${name}</at>`;
   return { text, entity: { type: 'mention', text, mentioned: { id: email, name } } };
+}
+
+// Several @mentions: "<at>A</at>, <at>B</at> and <at>C</at>" plus one entity each. Null when there's nobody.
+function mentionAll(people) {
+  const ms = (people || []).map((p) => p && approverMention(p.name, p.email)).filter(Boolean);
+  if (!ms.length) return null;
+  const texts = ms.map((m) => m.text);
+  const text = texts.length > 1 ? `${texts.slice(0, -1).join(', ')} and ${texts[texts.length - 1]}` : texts[0];
+  return { text, entities: ms.map((m) => m.entity) };
 }
 
 // A small card for a tile whose click didn't approve (e.g. the quote owner clicked); the full card is reposted below it.
@@ -322,11 +341,19 @@ function buildPayload({ quote, deal, company, lines }, people) {
   const dp = (deal && deal.properties) || {};
   const currency = String(qp.hs_currency || dp.deal_currency_code || 'USD').toUpperCase();
   const quoteId = String(quote.id);
-  const reasons = approvalReasons(lines);
+  const { level, reasons } = approvalNeeds(lines);
   const quoteUrl = quoteLink(quoteId, qp.hs_template_type);
   const salesTeam = dp.sales_team || '';
-  const routed = people.routed;
-  const allowed = [routed].concat(people.ops).filter((p) => p && p.email);
+  // Ops-only quotes (over 30% or a ramp over 4 months) skip the sales manager.
+  const opsOnly = level === 'ops';
+  const routed = opsOnly ? null : people.routed;
+  const ops = (people.ops || []).filter((p) => p && p.email);
+  const allowed = [routed].concat(ops).filter((p) => p && p.email);
+  const opsEmails = ops.map((p) => p.email);
+  // A quote's owner can't approve it, unless they're in Ops (Ops often build quotes for reps).
+  const ownerBlocked = people.owner && people.owner.email && !opsEmails.includes(people.owner.email) ? people.owner.email : null;
+  const opsNames = ops.map((p) => p.name.split(' ')[0]);
+  const orList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} or ${xs[xs.length - 1]}` : xs[0] || 'Ops');
   const cardData = {
     quoteId,
     title: qp.hs_title,
@@ -336,6 +363,8 @@ function buildPayload({ quote, deal, company, lines }, people) {
     salesTeam,
     approverName: routed ? routed.name : '',
     approverEmail: routed ? routed.email : '',
+    level,
+    opsPeople: ops,
     amount: qp.hs_quote_amount,
     currency,
     agreementLength: dp.agreement_length,
@@ -355,9 +384,14 @@ function buildPayload({ quote, deal, company, lines }, people) {
     dealId: deal ? String(deal.id) : '',
     salesTeam,
     reasons,
+    level,
     routedApprover: routed ? { name: routed.name, email: routed.email } : null,
-    // Teams sign-in emails of everyone allowed to approve (lowercase). The quote owner is never allowed.
-    allowedApprovers: [...new Set(allowed.map((p) => p.email))].filter((e) => !people.owner || e !== people.owner.email),
+    // Teams sign-in emails of everyone allowed to approve (lowercase). The quote owner isn't, unless they're in Ops.
+    allowedApprovers: [...new Set(allowed.map((p) => p.email))].filter((e) => e !== ownerBlocked),
+    // The flow's "can't approve" note: "<name> can't approve or reject this quote. It needs ...".
+    notApproverText: opsOnly
+      ? `can't approve or reject this quote. It needs Ops (${orList(opsNames)}) because it has a discount over ${CONFIG.opsDiscountAbove}% or a ramp over ${CONFIG.opsRampAboveMonths} months. Use the card below.`
+      : `can't approve or reject this quote. It needs ${routed ? routed.name : 'its sales team approver'} or Ops, and a quote's owner can't approve it unless they're in Ops. Use the card below.`,
     allowedApproverNames: allowed.map((p) => p.name),
     ownerEmail: people.owner ? people.owner.email : '',
     ownerName: people.owner ? people.owner.name : '',
@@ -416,7 +450,7 @@ exports.main = async (event, callback) => {
   const result = {
     outputFields: {
       posted: payload.dryRun ? 'dry-run' : 'yes',
-      approver: payload.routedApprover ? payload.routedApprover.name : 'Ops',
+      approver: payload.level === 'ops' ? 'Ops only' : payload.routedApprover ? payload.routedApprover.name : 'Ops',
       reasons: payload.reasons.join('; ') || 'none found',
       lines: payload.lineCount,
       cardBytes: payload.cardJson.length,
@@ -427,4 +461,4 @@ exports.main = async (event, callback) => {
 };
 
 // For the repo's tests only (HubSpot ignores these).
-exports._test = { CONFIG, productKey, isCoterm, lineSections, FLOW_KEY_HEADER, approverMention, STATUS, STATUS_COLOR, REASON_INPUT, approvalReasons, buildCard, buildNoteCard, buildPayload, run, termMonths, money };
+exports._test = { CONFIG, productKey, isCoterm, lineSections, FLOW_KEY_HEADER, approverMention, mentionAll, approvalNeeds, STATUS, STATUS_COLOR, REASON_INPUT, approvalReasons, buildCard, buildNoteCard, buildPayload, run, termMonths, money };

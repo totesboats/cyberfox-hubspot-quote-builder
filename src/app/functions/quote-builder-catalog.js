@@ -168,10 +168,11 @@ var require_config = __commonJS({
     var MAX_RAMP_MONTHS = 12;
     var MAX_RAMP_STAGES = 4;
     var APPROVAL = {
-      discountThresholdPct: 30,
-      // discounts at or above this need a sales manager
-      rampMonthsThreshold: 4,
-      // ramps this long or longer (total of all stages) need approval; matches the Commerce Hub workflow (> 3)
+      opsDiscountAbovePct: 30,
+      // a discount over this is Ops only; any discount above 0 needs at least the sales manager
+      opsRampAboveMonths: 4,
+      // a ramp over this (total of all stages) is Ops only; any ramp needs at least the sales manager
+      opsApprover: "Operations (Ops only)",
       approversByTeam: {
         MSP: "Tina Harvey (MSP Sales Manager)",
         ENT: "Adam Friedman (ENT Sales Manager)",
@@ -1228,7 +1229,7 @@ var require_pricing = __commonJS({
         firstYear += Math.max(0, 12 - rm) * r.mainMrr;
         tcv += r.rampValue + r.valueMonths * r.mainMrr;
         listTcv += (rm + r.valueMonths) * r.listMrr;
-        if (r.priced.discountPct > maxDiscountPct) {
+        if (!r.input.coterm && r.priced.discountPct > maxDiscountPct) {
           maxDiscountPct = r.priced.discountPct;
           maxDiscountFamily = r.family;
         }
@@ -1259,17 +1260,22 @@ var require_pricing = __commonJS({
     }
     function evaluateApproval({ maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
       const reasons = [];
-      if (maxDiscountPct >= APPROVAL.discountThresholdPct) {
+      const opsDiscount = maxDiscountPct > APPROVAL.opsDiscountAbovePct;
+      const opsRamp = rampMonths > APPROVAL.opsRampAboveMonths;
+      if (maxDiscountPct > 0) {
         const label = maxDiscountFamily && FAMILIES[maxDiscountFamily] ? FAMILIES[maxDiscountFamily].label : "a product";
-        reasons.push(`${maxDiscountPct}% discount on ${label} (${APPROVAL.discountThresholdPct}% or more needs approval)`);
+        reasons.push(`${maxDiscountPct}% discount on ${label} (${opsDiscount ? `over ${APPROVAL.opsDiscountAbovePct}%: Ops only` : `up to ${APPROVAL.opsDiscountAbovePct}%: sales manager`})`);
       }
-      if (rampMonths >= APPROVAL.rampMonthsThreshold) {
-        reasons.push(`${rampMonths}-month ramp (${APPROVAL.rampMonthsThreshold}+ months needs approval)`);
+      if (rampMonths > 0) {
+        reasons.push(`${rampMonths}-month ramp (${opsRamp ? `over ${APPROVAL.opsRampAboveMonths} months: Ops only` : `up to ${APPROVAL.opsRampAboveMonths} months: sales manager`})`);
       }
-      const approver = APPROVAL.approversByTeam[salesTeam] || APPROVAL.fallbackApprover;
+      const level = opsDiscount || opsRamp ? "ops" : reasons.length ? "manager" : "none";
+      const approver = level === "ops" ? APPROVAL.opsApprover : APPROVAL.approversByTeam[salesTeam] || APPROVAL.fallbackApprover;
       const legacy = templateType && templateType !== "CPQ_QUOTE";
       return {
         required: reasons.length > 0,
+        level,
+        // none | manager | ops
         reasons,
         approver,
         // Commerce Hub approval workflows only run on CPQ quotes.
@@ -1288,7 +1294,8 @@ var require_pricing = __commonJS({
         recurringbillingfrequency: line.annual ? "annually" : "monthly",
         hs_position_on_quote: String(line.position),
         ramp: line.ramp ? "true" : "false",
-        approval_discount: String(line.ramp ? 0 : line.discountPct),
+        // RAMP lines count as a ramp, and co-term lines never count (Dec 2026), so both are 0 for the approval workflow.
+        approval_discount: String(line.ramp || line.lineType === LINE_TYPES.coterm ? 0 : line.discountPct),
         // This product's total ramp length (all stages), so the approval rule sees a 2 + 2 ramp as 4 months.
         approval_ramp_months: String(line.ramp ? line.rampTotal || rampMonths || line.termMonths : 0),
         [LINE_SOURCE_PROPERTY]: LINE_SOURCE_VALUE,

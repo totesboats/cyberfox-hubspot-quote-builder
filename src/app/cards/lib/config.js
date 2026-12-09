@@ -190,10 +190,15 @@ export const MAX_RAMP_MONTHS = 12; // total across all ramp stages
 // A ramp can step down in stages, e.g. 2 months free then 2 months at 50% off.
 export const MAX_RAMP_STAGES = 4;
 
-// Approval policy (mirrors the Commerce Hub approval workflow; keep them in sync).
+// Approval policy (Dec 2026; mirrors the HubSpot Quote Approval Workflow and the Teams approval code step: keep
+// them in sync). No discount and no ramp: auto-approved. Any discount up to 30%, or a ramp up to 4 months (total of
+// all stages): the deal's sales manager or Ops. A discount over 30% or a ramp over 4 months: Ops only. Co-term
+// discounts never count (the company's existing discount, carried onto the new term). RAMP lines count as a ramp,
+// not a discount.
 export const APPROVAL = {
-  discountThresholdPct: 30, // discounts at or above this need a sales manager
-  rampMonthsThreshold: 4, // ramps this long or longer (total of all stages) need approval; matches the Commerce Hub workflow (> 3)
+  opsDiscountAbovePct: 30, // a discount over this is Ops only; any discount above 0 needs at least the sales manager
+  opsRampAboveMonths: 4, // a ramp over this (total of all stages) is Ops only; any ramp needs at least the sales manager
+  opsApprover: 'Operations (Ops only)',
   approversByTeam: {
     MSP: 'Tina Harvey (MSP Sales Manager)',
     ENT: 'Adam Friedman (ENT Sales Manager)',

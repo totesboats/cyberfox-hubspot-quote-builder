@@ -227,10 +227,12 @@ can_approve = {
     },
     "else": {
         "actions": {
+            # The code step writes the reason (Dec 2026 tiers: the sales manager or Ops, or Ops only); older payloads
+            # without notApproverText fall back to the original wording.
             "Not_an_approver": update_card(
-                "noteCardJson", "concat(" + WHO + ", ' can''t approve or reject this quote. It needs ', "
-                "coalesce(triggerBody()?['routedApprover']?['name'], 'its sales team approver'), "
-                "' or Ops, and nobody can approve their own quote. Use the card below.')", "Warning",
+                "noteCardJson", "concat(" + WHO + ", ' ', coalesce(triggerBody()?['notApproverText'], concat('can''t approve "
+                "or reject this quote. It needs ', coalesce(triggerBody()?['routedApprover']?['name'], 'its sales team approver'), "
+                "' or Ops. Use the card below.')))", "Warning",
                 {}),
         }
     },
@@ -328,8 +330,9 @@ watch_actions = {
                 "actions": {
                     "Close_card": update_card("doneCardJson", WATCH_STATUS, None, {},
                                               message_id="@first(body('Find_open_card'))?['id']", color_expr=WATCH_COLOR),
-                    "End_run": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"},
-                                "runAfter": {"Close_card": ["Succeeded"]}},
+                    # Terminate isn't allowed inside a Do until: flag it, leave the loop, end the run below.
+                    "Set_closed_here": set_var("closedHere", True, {"Close_card": ["Succeeded"]}),
+                    "Stop_watching_closed": set_var("stopWatch", True, {"Set_closed_here": ["Succeeded"]}),
                     "Stop_watching_close_failed": set_var("stopWatch", True, {"Close_card": ["Failed", "TimedOut"]}),
                 },
                 "else": {"actions": {"Stop_watching_not_found": set_var("stopWatch", True, {})}},
@@ -389,20 +392,29 @@ definition = {
         },
         "Init_busy": init_var("busy", {"Init_done": ["Succeeded"]}),
         "Init_stop_watch": init_var("stopWatch", {"Init_busy": ["Succeeded"]}),
+        "Init_closed_here": init_var("closedHere", {"Init_stop_watch": ["Succeeded"]}),
         # Two branches side by side: the Teams card (wait for a click) and the HubSpot watcher.
         "Until_handled": {
             "type": "Until",
             "expression": "@equals(variables('done'), true)",
             "limit": {"count": 10, "timeout": "P30D"},
             "actions": loop_actions,
-            "runAfter": {"Init_stop_watch": ["Succeeded"]},
+            "runAfter": {"Init_closed_here": ["Succeeded"]},
         },
         "Watch_HubSpot": {
             "type": "Until",
             "expression": "@or(equals(variables('done'), true), equals(variables('stopWatch'), true))",
             "limit": {"count": 5000, "timeout": "P30D"},
             "actions": watch_actions,
-            "runAfter": {"Init_stop_watch": ["Succeeded"]},
+            "runAfter": {"Init_closed_here": ["Succeeded"]},
+        },
+        # The watcher closed the card: end the run, which also stops the wait for a click.
+        "Closed_in_HubSpot": {
+            "type": "If",
+            "expression": {"and": [{"equals": ["@variables('closedHere')", True]}]},
+            "runAfter": {"Watch_HubSpot": ["Succeeded", "Failed", "TimedOut"]},
+            "actions": {"End_run": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"}, "runAfter": {}}},
+            "else": {"actions": {}},
         },
         # Handled in Teams: end the run now rather than waiting out the watcher's 5-minute pause.
         "Finished": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"}, "runAfter": {"Until_handled": ["Succeeded"]}},
