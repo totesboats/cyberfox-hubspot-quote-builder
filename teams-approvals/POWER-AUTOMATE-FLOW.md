@@ -235,7 +235,7 @@ the card no longer sits open in the channel.
 
 The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow
 just checks the clicker against `allowedApprovers`.
-- Any discount up to 30% or a ramp up to 4 months: the routed sales manager or Ops. Over 30% or over 4 months:
+- Any discount up to 50% or a ramp up to 5 months: the routed sales manager or Ops. Over 50% or over 5 months:
   Ops only (Trevor, Harry, Alex, Anthony); the card says "Ops only" and @mentions all four.
 - A quote's owner can't approve it unless they're in Ops.
 - **Not an approver** now shows the code step's `notApproverText` ("... It needs Ops (Trevor, Harry, Alex or

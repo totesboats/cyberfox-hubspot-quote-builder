@@ -168,9 +168,9 @@ var require_config = __commonJS({
     var MAX_RAMP_MONTHS = 12;
     var MAX_RAMP_STAGES = 4;
     var APPROVAL = {
-      opsDiscountAbovePct: 30,
+      opsDiscountAbovePct: 50,
       // a discount over this is Ops only; any discount above 0 needs at least the sales manager
-      opsRampAboveMonths: 4,
+      opsRampAboveMonths: 5,
       // a ramp over this (total of all stages) is Ops only; any ramp needs at least the sales manager
       opsApprover: "Operations (Ops only)",
       approversByTeam: {

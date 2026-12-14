@@ -125,16 +125,19 @@ test('3-month free ramp: RAMP lines, totals and approval', () => {
   assert.equal(q.totals.firstYear, 10631.25);
   assert.equal(q.totals.tcv, 14175);
   assert.equal(q.totals.contractMonths, 15);
-  // Dec 2026: any ramp (and any discount) needs approval; up to 4 months is the sales manager, over 4 is Ops only.
+  // Dec 14 2026: any ramp (and any discount) needs approval; up to 5 months is the sales manager, over 5 is Ops only.
   assert.equal(q.approval.level, 'manager');
   assert.match(q.approval.approver, /Tina Harvey/);
   const q4 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 4, mode: 'free' }, CATALOG);
-  assert.deepEqual(q4.approval.reasons, ['4-month ramp (up to 4 months: sales manager)']);
+  assert.deepEqual(q4.approval.reasons, ['4-month ramp (up to 5 months: sales manager)']);
   assert.equal(q4.approval.level, 'manager');
   const q5 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '17 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 5, mode: 'free' }, CATALOG);
-  assert.deepEqual(q5.approval.reasons, ['5-month ramp (over 4 months: Ops only)']);
-  assert.equal(q5.approval.level, 'ops');
-  assert.equal(q5.approval.approver, 'Operations (Ops only)');
+  assert.deepEqual(q5.approval.reasons, ['5-month ramp (up to 5 months: sales manager)']);
+  assert.equal(q5.approval.level, 'manager');
+  const q6 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '18 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 6, mode: 'free' }, CATALOG);
+  assert.deepEqual(q6.approval.reasons, ['6-month ramp (over 5 months: Ops only)']);
+  assert.equal(q6.approval.level, 'ops');
+  assert.equal(q6.approval.approver, 'Operations (Ops only)');
 });
 
 test('percent ramp uses the ramp discount, not the plan discount', () => {
@@ -145,22 +148,24 @@ test('percent ramp uses the ramp discount, not the plan discount', () => {
   assert.equal(q.approval.level, 'manager'); // 2 months and 10% discount: sales manager
 });
 
-test('approval tiers (Dec 2026): none, sales manager up to 30% / 4 months, Ops only above', () => {
+test('approval tiers (Dec 14 2026): none, sales manager up to 50% / 5 months, Ops only above', () => {
   const lvl = (o) => P.buildQuote(MSP, [ae(Object.assign({ ramp: false }, o))], {}, CATALOG).approval;
   assert.deepEqual([lvl({ discountPct: 0 }).required, lvl({ discountPct: 0 }).level], [false, 'none']);
   assert.equal(lvl({ discountPct: 0.5 }).level, 'manager');
   assert.equal(lvl({ discountPct: 1 }).level, 'manager');
-  const at30 = lvl({ discountPct: 30 });
-  assert.equal(at30.level, 'manager');
-  assert.match(at30.reasons[0], /30% discount on AutoElevate \(up to 30%: sales manager\)/);
-  assert.match(at30.approver, /Tina Harvey/);
-  const over = lvl({ discountPct: 30.01 });
+  assert.equal(lvl({ discountPct: 35 }).level, 'manager');
+  const at50 = lvl({ discountPct: 50 });
+  assert.equal(at50.level, 'manager');
+  assert.match(at50.reasons[0], /50% discount on AutoElevate \(up to 50%: sales manager\)/);
+  assert.match(at50.approver, /Tina Harvey/);
+  const over = lvl({ discountPct: 50.01 });
   assert.equal(over.level, 'ops');
-  assert.match(over.reasons[0], /over 30%: Ops only/);
+  assert.match(over.reasons[0], /over 50%: Ops only/);
   assert.equal(over.approver, 'Operations (Ops only)');
   // The higher tier wins: a 10% discount with a 6-month ramp is Ops only.
   assert.equal(P.evaluateApproval({ maxDiscountPct: 10, rampMonths: 6, salesTeam: 'MSP' }).level, 'ops');
-  assert.equal(P.evaluateApproval({ maxDiscountPct: 40, rampMonths: 2, salesTeam: 'ENT' }).level, 'ops');
+  assert.equal(P.evaluateApproval({ maxDiscountPct: 60, rampMonths: 2, salesTeam: 'ENT' }).level, 'ops');
+  assert.equal(P.evaluateApproval({ maxDiscountPct: 40, rampMonths: 5, salesTeam: 'ENT' }).level, 'manager');
   assert.equal(P.evaluateApproval({ maxDiscountPct: 20, rampMonths: 4, salesTeam: 'ENT' }).approver, 'Adam Friedman (ENT Sales Manager)');
 });
 

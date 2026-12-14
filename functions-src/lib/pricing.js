@@ -1072,7 +1072,7 @@ function buildQuote(setup, inputs, rampInput, catalog) {
 }
 
 function evaluateApproval({ maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
-  // Dec 2026: any discount or ramp needs approval; over 30% / over 4 months is Ops only.
+  // Dec 2026: any discount or ramp needs approval; over 50% / over 5 months is Ops only.
   const reasons = [];
   const opsDiscount = maxDiscountPct > APPROVAL.opsDiscountAbovePct;
   const opsRamp = rampMonths > APPROVAL.opsRampAboveMonths;

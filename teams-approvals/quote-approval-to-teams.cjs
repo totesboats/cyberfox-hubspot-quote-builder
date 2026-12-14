@@ -28,10 +28,10 @@ const CONFIG = {
   // Ops can approve any quote, including their own; they're the only approvers of Ops-only quotes.
   opsApprovers: [203165110, 2100374439, 16957424, 52200551], // Trevor Brown, Harry Lampert, Alex Munson, Anthony Bellini
   // Approval policy (Dec 2026; keep in step with the Quote Approval Workflow and the Quote Builder's APPROVAL):
-  // any discount up to 30% or a ramp up to 4 months = sales manager or Ops; over 30% or over 4 months = Ops only.
+  // any discount up to 50% or a ramp up to 5 months = sales manager or Ops; over 50% or over 5 months = Ops only.
   // Ramp lines count as the ramp, not a discount; co-term lines never count.
-  opsDiscountAbove: 30, // percent
-  opsRampAboveMonths: 4, // total ramp length
+  opsDiscountAbove: 50, // percent
+  opsRampAboveMonths: 5, // total ramp length
   maxLinesOnCard: 25,
 };
 
@@ -288,7 +288,7 @@ function buildCard(d, mode = 'open') {
     d.lines.length > shownCount ? cell(`+ ${d.lines.length - shownCount} more line items in HubSpot`, { isSubtle: true, spacing: 'Small' }) : null,
     // Reject needs a reason: it is saved to the quote's Approval feedback and sent to the rep.
     done ? null : { type: 'Input.Text', id: REASON_INPUT, isMultiline: true, maxLength: 1000, spacing: 'Large',
-      label: 'To reject, say what needs to change', placeholder: 'Required for Reject (e.g. discount over 30% on AE needs a term of 24 months)' },
+      label: 'To reject, say what needs to change', placeholder: 'Required for Reject (e.g. discount over 50% on AE needs a term of 24 months)' },
   ].filter(Boolean);
 
   return {
@@ -344,7 +344,7 @@ function buildPayload({ quote, deal, company, lines }, people) {
   const { level, reasons } = approvalNeeds(lines);
   const quoteUrl = quoteLink(quoteId, qp.hs_template_type);
   const salesTeam = dp.sales_team || '';
-  // Ops-only quotes (over 30% or a ramp over 4 months) skip the sales manager.
+  // Ops-only quotes (over 50% or a ramp over 5 months) skip the sales manager.
   const opsOnly = level === 'ops';
   const routed = opsOnly ? null : people.routed;
   const ops = (people.ops || []).filter((p) => p && p.email);

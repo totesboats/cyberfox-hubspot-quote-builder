@@ -3,7 +3,7 @@
 When a quote goes to **Pending approval**, a card is posted in the Teams approvals channel with the quote
 overview and line items. Line items are split by product like the quote (AutoElevate first), and on a
 co-term quote the new products come first under "New subscriptions", then the co-termed ones under "Current
-subscriptions (co-term)". Approval tiers (Dec 2026): any discount up to 30% or a ramp up to 4 months goes to the quote's sales manager (Tina for MSP, Adam for ENT, Julie for AM) or anyone in Ops; a discount over 30% or a ramp over 4 months is Ops only, and the card @mentions all four Ops approvers. Co-term discounts never count. A quote's owner can't approve it unless they're in Ops. The approver
+subscriptions (co-term)". Approval tiers (Dec 2026): any discount up to 50% or a ramp up to 5 months goes to the quote's sales manager (Tina for MSP, Adam for ENT, Julie for AM) or anyone in Ops; a discount over 50% or a ramp over 5 months is Ops only, and the card @mentions all four Ops approvers. Co-term discounts never count. A quote's owner can't approve it unless they're in Ops. The approver
 clicks **Approved** in Teams, and the quote is approved in HubSpot. Or they type what needs to change and click
 **Reject**: the quote is set to Rejected with the reason in Approval feedback, and the rep gets a Teams message.
 The card updates in place to show who approved or rejected it and when. The routed approver is @mentioned on the card so Teams notifies them, and the rep gets a Teams message when the quote is approved (or rejected). **Open in HubSpot** is always on the card. If the quote is approved, rejected or moved back to draft in HubSpot
@@ -36,7 +36,7 @@ Anyone else who clicks Approved gets a reply saying who can approve it, and the 
 The list is in `CONFIG` at the top of `quote-approval-to-teams.cjs` (HubSpot owner IDs); emails are read
 from HubSpot each time, and matched against the clicker's Teams sign-in email.
 
-The card shows why approval is needed (30%+ discount, ramp of 4+ months). Those thresholds are in `CONFIG`
+The card shows why approval is needed (any discount or ramp; Ops only over 50% or over 5 months). Those thresholds are in `CONFIG`
 too and must match the Quote Approval Workflow.
 
 ## Setup
