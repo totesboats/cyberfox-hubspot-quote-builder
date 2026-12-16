@@ -28,6 +28,13 @@ const RECORDS = [
   prod('Timus SASE - Monthly Minimum', 250, 'timus', 'advanced', 'MSP', 'monthly', null, 'minimum'),
   prod('Timus SASE - SATGAT', 250, 'timus', 'advanced', 'MSP', 'monthly', 250, 'satgat'),
   prod('Timus SASE - SATGAT III', 1000, 'timus', 'advanced', 'MSP', 'monthly', 1000, 'satgat'),
+  // Timus Endpoint Network Control (MSP only): plans + Additional Endpoints.
+  prod('Timus-ENC-100-Endpoint-Commit', 250, 'timus', 'advanced', 'MSP', 'monthly', 100),
+  prod('Timus-ENC-100-Endpoint-Commit-Additional-Endpoints+', 5, 'timus', 'advanced', 'MSP', 'monthly', 100, 'additional'),
+  prod('Timus-ENC-250-Endpoint-Commit', 400, 'timus', 'advanced', 'MSP', 'monthly', 250),
+  prod('Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+', 4, 'timus', 'advanced', 'MSP', 'monthly', 250, 'additional'),
+  prod('Timus-ENC-500-Endpoint-Commit', 875, 'timus', 'advanced', 'MSP', 'monthly', 500),
+  prod('Timus-ENC-500-Endpoint-Commit-Additional-Endpoints+', 3.5, 'timus', 'advanced', 'MSP', 'monthly', 500, 'additional'),
 ];
 const CATALOG = P.indexCatalog(RECORDS);
 const MSP = { segment: 'MSP', billing: 'monthly', agreementLength: '15 Months', salesTeam: 'MSP', templateType: 'CPQ_QUOTE' };
@@ -38,6 +45,9 @@ test('catalog indexes tiers and Timus SKUs with no issues', () => {
   assert.ok(CATALOG.tiers['autoelevate|standard|MSP|monthly'][1000].additional);
   assert.equal(CATALOG.timus.minimum.sku, 'Timus SASE - Monthly Minimum');
   assert.equal(CATALOG.timus.satgat[1000].sku, 'Timus SASE - SATGAT III');
+  assert.equal(CATALOG.timus.enc.MSP[250].base.sku, 'Timus-ENC-250-Endpoint-Commit');
+  assert.equal(CATALOG.timus.enc.MSP[250].additional.sku, 'Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+');
+  assert.equal(CATALOG.timus.enc.ENT, undefined);
 });
 
 test('catalog reports duplicate SKUs for the same slot', () => {
@@ -475,6 +485,47 @@ test('different AE feature types on one quote are a conflict; non-AE quotes leav
   assert.equal(w.properties.sku_type, undefined);
   const dns = W({}, [{ uid: 3, family: 'dns', edition: 'standard', quantity: 600, discountPct: 0 }], {}).w.properties;
   assert.ok(!('sku_type' in dns) && !('ae_feature_type_details' in dns));
+});
+
+test('Timus Endpoint Network Control: plan at or below the count + additional endpoints, MSP only, no rates', () => {
+  const enc = (o = {}) => timus(Object.assign({ agreement: 'enc', endpoints: 300, userRate: '', gatewayRate: '' }, o));
+  const r = P.priceProduct(enc(), MSP, CATALOG);
+  assert.equal(r.error, '');
+  assert.deepEqual(r.lines.map((l) => [l.sku, l.quantity, l.unitPrice]), [
+    ['Timus-ENC-250-Endpoint-Commit', 1, 400],
+    ['Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+', 50, 4],
+  ]);
+  assert.equal(r.quantity, 300);
+  assert.match(r.hint, /250-endpoint plan \+ 50 additional endpoints for 300 endpoints/);
+  assert.deepEqual(r.timus.encTiers.map((t) => t.value), ['100', '250', '500']);
+  // Exactly on a plan: no additional line. Below the smallest plan: the smallest plan.
+  assert.deepEqual(P.priceProduct(enc({ endpoints: 500 }), MSP, CATALOG).lines.map((l) => l.sku), ['Timus-ENC-500-Endpoint-Commit']);
+  assert.deepEqual(P.priceProduct(enc({ endpoints: 40 }), MSP, CATALOG).lines.map((l) => [l.sku, l.quantity]), [['Timus-ENC-100-Endpoint-Commit', 1]]);
+  // The rep can round up to a bigger plan; discount applies to every line.
+  const up = P.priceProduct(enc({ encTier: 500, discountPct: 10 }), MSP, CATALOG);
+  assert.deepEqual(up.lines.map((l) => [l.sku, l.net]), [['Timus-ENC-500-Endpoint-Commit', 787.5]]);
+  assert.match(up.hint, /Rounded up from the default 250 plan/);
+  assert.match(P.priceProduct(enc({ endpoints: 0 }), MSP, CATALOG).error, /how many endpoints/);
+  // Enterprise has no ENC SKUs yet: not offered, and an ENC row there explains why.
+  const ENT = Object.assign({}, MSP, { segment: 'ENT', salesTeam: 'ENT' });
+  assert.match(P.priceProduct(enc(), ENT, CATALOG).error, /isn't available for ENT yet/);
+  assert.deepEqual(P.timusAgreements(CATALOG, 'MSP').map((a) => a.value), ['standard', 'satgat', 'enc']);
+  assert.deepEqual(P.timusAgreements(CATALOG, 'ENT').map((a) => a.value), ['standard', 'satgat']);
+  assert.deepEqual(P.priceProduct(timus(), MSP, CATALOG).timus.agreements.map((a) => a.value), ['standard', 'satgat', 'enc']);
+  // Once Enterprise ENC SKUs exist, Enterprise prices from its own plans.
+  const withEnt = P.indexCatalog(RECORDS.concat([
+    prod('Timus-ENC-250-Endpoint-Commit-Monthly-E', 1400, 'timus', 'advanced', 'ENT', 'monthly', 250),
+    prod('Timus-ENC-250-Endpoint-Commit-Monthly-Additional-Devices-E+', 5.6, 'timus', 'advanced', 'ENT', 'monthly', 250, 'additional'),
+  ]));
+  assert.deepEqual(withEnt.issues, []);
+  assert.deepEqual(P.timusAgreements(withEnt, 'ENT').map((a) => a.value), ['standard', 'satgat', 'enc']);
+  assert.deepEqual(P.priceProduct(enc(), ENT, withEnt).lines.map((l) => [l.sku, l.quantity, l.unitPrice]), [
+    ['Timus-ENC-250-Endpoint-Commit-Monthly-E', 1, 1400],
+    ['Timus-ENC-250-Endpoint-Commit-Monthly-Additional-Devices-E+', 50, 5.6],
+  ]);
+  // ENC leaves the Timus rate and minimum deal fields alone.
+  const { w } = W({}, [enc({ uid: 4 })], {});
+  for (const f of ['timus_price_per_user', 'timus_price_per_gateway', 'new_minimum_commitment_amount']) assert.ok(!(f in w.properties), f);
 });
 
 test('Timus deal fields are written with two decimals', () => {

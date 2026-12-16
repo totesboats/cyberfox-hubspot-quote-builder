@@ -208,6 +208,10 @@ export const APPROVAL = {
 
 // Timus: the commit is a single "Monthly Minimum" line at the minimum the rep sets (SKU price by default).
 // Satisfaction-guarantee agreements use the SATGAT SKUs instead (keyed by minimum).
+// Endpoint Network Control (Dec 2026): endpoint commit plans (100 to 5,000) + Additional Endpoints, priced like
+// AutoElevate (the plan at or below the count, the rest as additional endpoints). Tagged qb_family timus with
+// qb_component base / additional; SKUs Timus-ENC-<plan>-Endpoint-Commit[-Additional-Endpoints+] (Enterprise
+// SKUs end in -E / -E+). Offered in each segment that has ENC SKUs (MSP and Enterprise, Dec 2026). No user or gateway rates.
 export const TIMUS = {
   minimumSku: 'Timus SASE - Monthly Minimum',
   satgatSkuByMinimum: {
@@ -215,7 +219,14 @@ export const TIMUS = {
     500: 'Timus SASE - SATGAT II',
     1000: 'Timus SASE - SATGAT III',
   },
+  enc: { label: 'Endpoint Network Control', unit: 'endpoints', unitSingular: 'Endpoint', skuPattern: /^Timus-ENC-(\d+)-Endpoint-Commit/i },
 };
+// Timus agreements the rep picks from, in order. `enc` only shows where ENC SKUs exist for the deal's segment.
+export const TIMUS_AGREEMENTS = [
+  { value: 'standard', label: 'Monthly minimum' },
+  { value: 'satgat', label: 'Satisfaction guarantee (SATGAT)' },
+  { value: 'enc', label: 'Endpoint Network Control' },
+];
 
 // Line item bookkeeping so the builder only ever replaces lines it created.
 export const LINE_SOURCE_PROPERTY = 'qb_source';

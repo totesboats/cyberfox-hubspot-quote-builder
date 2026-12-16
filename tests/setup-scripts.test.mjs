@@ -31,6 +31,17 @@ test('classify: Timus minimum and SATGAT', () => {
   assert.equal(sat.tags.qb_tier, '500');
 });
 
+test('classify: Timus Endpoint Network Control plans and additional endpoints (MSP and Enterprise SKUs)', () => {
+  assert.deepEqual(classify(P('Timus ENC 250 Endpoint Plan', 'Timus-ENC-250-Endpoint-Commit', 'Timus - Advanced 2026')).tags, {
+    qb_family: 'timus', qb_edition: 'advanced', qb_component: 'base', qb_tier: '250', qb_segment: 'MSP', qb_billing: 'monthly',
+  });
+  const add = classify(P('Timus ENC 5000 Endpoint Plan Additional Endpoints', 'Timus-ENC-5000-Endpoint-Commit-Additional-Endpoints+', 'Timus - Advanced 2026'));
+  assert.deepEqual([add.status, add.tags.qb_component, add.tags.qb_tier, add.tags.qb_segment], ['ok', 'additional', '5000', 'MSP']);
+  const ent = classify(P('Timus ENC 100 Endpoint Plan Additional Endpoints Enterprise Monthly', 'Timus-ENC-100-Endpoint-Commit-Monthly-Additional-Devices-E+', 'Timus - Advanced 2026')).tags;
+  assert.deepEqual([ent.qb_component, ent.qb_segment, ent.qb_tier], ['additional', 'ENT', '100']);
+  assert.equal(classify(P('Timus ENC 100 Endpoint Plan Enterprise Monthly', 'Timus-ENC-100-Endpoint-Commit-Monthly-E', 'Timus - Advanced 2026')).tags.qb_segment, 'ENT');
+});
+
 test('templates: CPQ first, hidden one-offs, suggestion by product', () => {
   const t = normalizeTemplates([
     { id: '1', properties: { hs_name: 'AutoElevate', hs_type: 'customizable_quote_template' } },

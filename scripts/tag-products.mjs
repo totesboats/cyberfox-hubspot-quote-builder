@@ -55,7 +55,13 @@ export function classify(p) {
   if (rule.family === 'timus') {
     if (sku === TIMUS.minimumSku) Object.assign(tags, { qb_component: 'minimum', qb_tier: '' });
     else if (SATGAT_TIER[sku]) Object.assign(tags, { qb_component: 'satgat', qb_tier: String(SATGAT_TIER[sku]) });
-    else return { tags, status: 'skip', note: 'unrecognised Timus SKU' };
+    else if (TIMUS.enc.skuPattern.test(sku)) {
+      // Endpoint Network Control: plan + Additional Endpoints; Enterprise SKUs end in -E / -E+.
+      const plan = sku.match(TIMUS.enc.skuPattern)[1];
+      const segment = /-E\+?$/i.test(sku) ? 'ENT' : 'MSP';
+      Object.assign(tags, { qb_component: /additional/i.test(sku) ? 'additional' : 'base', qb_tier: plan, qb_segment: segment, qb_billing: 'monthly' });
+      return { tags, status: 'ok', note: `Timus ${TIMUS.enc.label} ${segment}` };
+    } else return { tags, status: 'skip', note: 'unrecognised Timus SKU' };
     return { tags: Object.assign(tags, { qb_segment: 'MSP', qb_billing: 'monthly' }), status: 'ok', note: '' };
   }
 

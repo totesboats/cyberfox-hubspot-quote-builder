@@ -286,6 +286,37 @@ test('Timus: rep enters per-user and per-gateway prices; they print as deal toke
   assert.equal(r.maybeFind(DescriptionListItem, { label: 'Timus Price List' }), null);
 });
 
+test('Timus Endpoint Network Control: endpoints and plan replace the rate fields (MSP)', async () => {
+  const r = mk();
+  const timusCatalog = Object.assign({}, CATALOG_RESPONSE, {
+    products: CATALOG_RESPONSE.products.concat([
+      prod('Timus SASE - Monthly Minimum', 250, 'timus', 'advanced', 'MSP', 'monthly', null, 'minimum'),
+      prod('Timus-ENC-100-Endpoint-Commit', 250, 'timus', 'advanced', 'MSP', 'monthly', 100),
+      prod('Timus-ENC-100-Endpoint-Commit-Additional-Endpoints+', 5, 'timus', 'advanced', 'MSP', 'monthly', 100, 'additional'),
+      prod('Timus-ENC-250-Endpoint-Commit', 400, 'timus', 'advanced', 'MSP', 'monthly', 250),
+      prod('Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+', 4, 'timus', 'advanced', 'MSP', 'monthly', 250, 'additional'),
+    ]),
+  });
+  r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: timusCatalog }));
+  r.render(<QuoteBuilderApp />);
+  await r.waitFor(() => assert.ok(r.maybeFind(StepIndicator)));
+  r.find(Button, (n) => /Continue/.test(text(n))).trigger('onClick');
+  await r.waitFor(() => assert.equal(r.find(StepIndicator).props.currentStep, 1));
+  addProduct(r, 'Timus SASE');
+  await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'ag-1' })));
+  assert.deepEqual(r.find(Select, { name: 'ag-1' }).props.options.map((o) => o.label), ['Monthly minimum', 'Satisfaction guarantee (SATGAT)', 'Endpoint Network Control']);
+  r.find(Select, { name: 'ag-1' }).trigger('onChange', 'enc');
+  await r.waitFor(() => assert.ok(r.maybeFind(NumberInput, { name: 'ep-1' })));
+  assert.equal(r.maybeFind(NumberInput, { name: 'rate-1' }), null);
+  assert.equal(r.maybeFind(NumberInput, { name: 'gwrate-1' }), null);
+  assert.equal(r.maybeFind(NumberInput, { name: 'min-1' }), null);
+  r.find(NumberInput, { name: 'ep-1' }).trigger('onChange', 300);
+  await r.waitFor(() => assert.match(text(r.getRootNode()), /\$600\.00\/mo/));
+  assert.equal(r.maybeFind(Alert, { title: "Can't price this product" }), null);
+  assert.deepEqual(r.find(Select, { name: 'enc-1' }).props.options.map((o) => o.value), ['100', '250']);
+  assert.equal(r.find(Select, { name: 'enc-1' }).props.value, '250');
+});
+
 test('remove a product, untick Ramp, Remove ramp clears every Ramp box', async () => {
   const r = mk();
   r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: CATALOG_RESPONSE }));

@@ -1,7 +1,7 @@
 import React from 'react';
 import { Accordion, Alert, Button, Checkbox, Dropdown, Flex, Heading, NumberInput, Select, Tag, Text, Tile } from '@hubspot/ui-extensions';
 import { Row, NONE, toSelect, fromSelect } from './Layout.jsx';
-import { AE_FEATURE_TYPES, BAND_PRICING, BILLING, FAMILIES, FAMILY_ORDER, M2M_FAMILIES, OPTIMIZE_TDR, SEGMENTS } from '../lib/config.js';
+import { AE_FEATURE_TYPES, BAND_PRICING, BILLING, FAMILIES, FAMILY_ORDER, M2M_FAMILIES, OPTIMIZE_TDR, SEGMENTS, TIMUS_AGREEMENTS } from '../lib/config.js';
 import { editionsFor, formatMoney, lineTypeLabel, unitsFor } from '../lib/pricing.js';
 import { LineTable } from './LineTable.jsx';
 import { ProductRamp, RampSection } from './RampSection.jsx';
@@ -102,23 +102,29 @@ function TimusFields({ input, priced, onUpdate }) {
   const t = priced.timus || { satgatTiers: [] };
   // A Timus co-term re-signs the company's Timus Committed MRR: only the discount can change.
   const locked = !!input.coterm;
-  const satgat = input.agreement === 'satgat';
+  const agreement = input.agreement || 'standard';
+  const satgat = agreement === 'satgat';
+  const enc = agreement === 'enc';
+  // Endpoint Network Control is only offered where the deal's segment has ENC SKUs (MSP and Enterprise); a quote that
+  // already picked it keeps it in the list so the error explains why it can't price.
+  const offered = t.agreements || TIMUS_AGREEMENTS.filter((a) => a.value !== 'enc');
+  const agreements = offered.some((a) => a.value === agreement) ? offered : offered.concat(TIMUS_AGREEMENTS.filter((a) => a.value === agreement));
   const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
+  const encTiers = t.encTiers || [];
   return (
     <Flex direction="column" gap="medium">
     <Row>
       <Select
         label="Agreement"
         name={`ag-${input.uid}`}
-        options={[
-          { label: 'Monthly minimum', value: 'standard' },
-          { label: 'Satisfaction guarantee (SATGAT)', value: 'satgat' },
-        ]}
-        value={input.agreement || 'standard'}
+        options={agreements.map((a) => ({ label: a.label, value: a.value }))}
+        value={agreement}
         readOnly={locked}
         onChange={(v) => onUpdate({ agreement: String(v) })}
       />
-      {satgat ? (
+      {enc ? (
+        <NumberInput label="Endpoints" name={`ep-${input.uid}`} min={0} precision={0} value={Number(input.endpoints) || 0} onChange={(v) => onUpdate({ endpoints: v, encTier: '' })} />
+      ) : satgat ? (
         <Select
           label="SATGAT tier"
           name={`sat-${input.uid}`}
@@ -138,9 +144,18 @@ function TimusFields({ input, priced, onUpdate }) {
           onChange={(v) => onUpdate({ minimum: v })}
         />
       )}
+      {enc && encTiers.length > 0 && (
+        <Select
+          label="Plan"
+          name={`enc-${input.uid}`}
+          options={encTiers.map((o) => ({ label: o.label, value: o.value }))}
+          value={String(priced.chosenTier || '')}
+          onChange={(v) => onUpdate({ encTier: Number(v) })}
+        />
+      )}
       <NumberInput label="Discount %" name={`disc-${input.uid}`} min={0} max={100} precision={2} value={Number(input.discountPct) || 0} onChange={(v) => onUpdate({ discountPct: v })} />
     </Row>
-    {!locked && (
+    {!locked && !enc && (
     <Row>
       <NumberInput label="Users" name={`users-${input.uid}`} min={0} precision={0} value={Number(input.quantity) || 0} onChange={(v) => onUpdate({ quantity: v })} />
       <NumberInput label="Gateways" name={`gw-${input.uid}`} min={0} precision={0} value={Number(input.gateways) || 0} onChange={(v) => onUpdate({ gateways: v })} />
