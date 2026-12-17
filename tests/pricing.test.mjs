@@ -190,18 +190,20 @@ test('approver falls back to Operations for unknown teams', () => {
 
 const timus = (o = {}) => Object.assign({ uid: 3, family: 'timus', quantity: 150, gateways: 2, discountPct: 0, agreement: 'standard', minimum: 1000, userRate: 4.55, gatewayRate: 50 }, o);
 
-test('Timus: Monthly Minimum line at the minimum the rep sets, usage check', () => {
+test('Timus: Monthly Minimum line at the minimum the rep sets; no users/gateways usage estimate', () => {
   const r = P.priceProduct(timus(), MSP, CATALOG);
   assert.equal(r.error, '');
   assert.equal(r.lines[0].unitPrice, 1000);
   assert.equal(r.lines[0].sku, 'Timus SASE - Monthly Minimum');
   assert.equal(r.lines[0].name, `${CATALOG.timus.minimum.name} - $1,000`);
-  assert.equal(r.timus.usage, 782.5);
-  assert.equal(r.hintLevel, 'info');
+  assert.equal(r.timus.usage, undefined);
+  assert.equal(r.hint, '');
   const dflt = P.priceProduct(timus({ minimum: '' }), MSP, CATALOG);
   assert.equal(dflt.lines[0].unitPrice, 250); // SKU price when left blank
   assert.equal(dflt.lines[0].name, CATALOG.timus.minimum.name);
-  assert.equal(dflt.hintLevel, 'warning'); // usage over the minimum
+  assert.equal(dflt.hint, ''); // no usage estimate any more
+  const yearly = P.priceProduct(timus(), Object.assign({}, MSP, { billing: 'annual' }), CATALOG);
+  assert.deepEqual([yearly.hintLevel, /bills monthly/.test(yearly.hint)], ['warning', true]);
 });
 
 test('Timus: SATGAT tiers come from the tagged SATGAT SKUs', () => {

@@ -264,6 +264,9 @@ test('Timus: rep enters per-user and per-gateway prices; they print as deal toke
   assert.equal(r.maybeFind(Select, { name: 'pl-1' }), null); // no price list picker
   assert.equal(r.find(NumberInput, { name: 'rate-1' }).props.label, 'Timus Price Per User');
   assert.equal(r.find(NumberInput, { name: 'gwrate-1' }).props.label, 'Timus Price Per Gateway');
+  // No Users or Gateways counts (they never reached the quote).
+  assert.equal(r.maybeFind(NumberInput, { name: 'users-1' }), null);
+  assert.equal(r.maybeFind(NumberInput, { name: 'gw-1' }), null);
   await r.waitFor(() => assert.ok(r.maybeFind(Alert, { title: "Can't price this product" })));
 
   r.find(NumberInput, { name: 'rate-1' }).trigger('onChange', 4.5);

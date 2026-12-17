@@ -169,7 +169,7 @@ export function reducer(state, action) {
       if (action.family === 'timus') {
         // Rates start from the deal's current values (if any) so an existing Timus deal re-quotes as-is.
         const t = action.timusDefaults || {};
-        Object.assign(row, { agreement: 'standard', minimum: '', satgatTier: '', satgatPrice: '', gateways: 1, userRate: t.userRate ?? '', gatewayRate: t.gatewayRate ?? '', endpoints: 100, encTier: '' });
+        Object.assign(row, { agreement: 'standard', minimum: '', satgatTier: '', satgatPrice: '', userRate: t.userRate ?? '', gatewayRate: t.gatewayRate ?? '', endpoints: 100, encTier: '' });
       }
       return Object.assign({}, state, { products: state.products.concat([row]), nextUid: state.nextUid + 1 });
     }

@@ -168,8 +168,6 @@ function TimusFields({ input, priced, onUpdate }) {
     </Row>
     {!locked && !enc && (
     <Row>
-      <NumberInput label="Users" name={`users-${input.uid}`} min={0} precision={0} value={Number(input.quantity) || 0} onChange={(v) => onUpdate({ quantity: v })} />
-      <NumberInput label="Gateways" name={`gw-${input.uid}`} min={0} precision={0} value={Number(input.gateways) || 0} onChange={(v) => onUpdate({ gateways: v })} />
       <NumberInput
         label="Timus Price Per User"
         name={`rate-${input.uid}`}

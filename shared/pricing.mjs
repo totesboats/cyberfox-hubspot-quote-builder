@@ -646,7 +646,7 @@ export function cotermRows(company, { dealFamily = null, segment = 'MSP', pipeli
       row.cotermNote = `${label(src.quantity)} ${shown(src.quantity)} · ${label(src.featureType)} ${companyType || 'blank'} → ${row.featureType} SKUs`;
     } else if (family === 'timus') {
       const mrr = round2(toNum(c[src.minimum]));
-      Object.assign(row, { agreement: 'standard', minimum: mrr > 0 ? mrr : '', satgatTier: '', gateways: 0, userRate: '', gatewayRate: '', quantity: count(src.users) });
+      Object.assign(row, { agreement: 'standard', minimum: mrr > 0 ? mrr : '', satgatTier: '', satgatPrice: '', userRate: '', gatewayRate: '', quantity: count(src.users) });
       row.cotermNote = `${label(src.minimum)} ${mrr > 0 ? formatMoney(mrr) : 'blank'}`;
     } else if (family === 'optimize365') {
       const users = count(src.quantity);
@@ -795,11 +795,10 @@ function priceTimusEnc(input, setup, catalog, result) {
 
 function priceTimus(input, setup, catalog, result) {
   if (input.agreement === 'enc' && !input.coterm) return priceTimusEnc(input, setup, catalog, result);
-  const gateways = Math.max(0, Math.round(toNum(input.gateways)));
   const userRate = round2(toNum(input.userRate));
   const gatewayRate = round2(toNum(input.gatewayRate));
   const satgatTiers = Object.keys(catalog.timus.satgat).map(Number).sort((a, b) => a - b);
-  result.timus = { agreement: input.agreement === 'satgat' ? 'satgat' : 'standard', gateways, userRate, gatewayRate, minimum: 0, usage: 0, satgatTiers, agreements: timusAgreements(catalog, setup.segment) };
+  result.timus = { agreement: input.agreement === 'satgat' ? 'satgat' : 'standard', userRate, gatewayRate, minimum: 0, satgatTiers, agreements: timusAgreements(catalog, setup.segment) };
 
   const missing = [];
   if (!(userRate > 0)) missing.push('Timus Price Per User');
@@ -870,21 +869,15 @@ function priceTimus(input, setup, catalog, result) {
       })
     );
   }
-  const usage = round2(result.quantity * userRate + gateways * gatewayRate);
-  Object.assign(result.timus, { minimum, usage });
+  // Users and Gateways counts were dropped from the card (Dec 2026): they never reached the quote, so there's no
+  // usage estimate any more. The per-user and per-gateway prices still print on the quote.
+  Object.assign(result.timus, { minimum });
   if (input.coterm && !result.timus.ratesEntered) {
     result.hint = `Co-term at a ${formatMoney(minimum)}/mo monthly minimum.`;
     return result;
   }
-
   if (setup.billing !== 'monthly') {
-    result.hint = 'Timus SASE bills monthly against its minimum, whatever billing is set for the quote. ';
-    result.hintLevel = 'warning';
-  }
-  if (usage <= minimum) {
-    result.hint += `Estimated usage ${formatMoney(usage)}/mo is covered by the ${formatMoney(minimum, 0)} monthly minimum.`;
-  } else {
-    result.hint += `Estimated usage ${formatMoney(usage)}/mo is ${formatMoney(usage - minimum)} over the ${formatMoney(minimum, 0)} monthly minimum. Overage bills in the Timus portal; consider a higher minimum.`;
+    result.hint = 'Timus SASE bills monthly against its minimum, whatever billing is set for the quote.';
     result.hintLevel = 'warning';
   }
   return result;
