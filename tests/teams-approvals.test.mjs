@@ -190,7 +190,8 @@ test('teams approvals: approval tiers (Dec 14 2026): any discount or ramp; over 
   // Recalculated discounts (worked back from rounded amounts) read and route as whole percents.
   assert.deepEqual(needs([line({ hs_discount_percentage: '49', approval_discount: '49.000100' })]), { level: 'manager', reasons: ['49% discount on AutoElevate 1000 Agent Plan 2026'] });
   assert.equal(needs([line({ approval_discount: '50.0001' })]).level, 'manager');
-  assert.equal(needs([line({ approval_discount: '0.2' })]).reasons[0], '1% discount on AutoElevate 1000 Agent Plan 2026');
+  assert.equal(needs([line({ approval_discount: '50.4' })]).level, 'manager');
+  assert.equal(needs([line({ approval_discount: '50.5' })]).level, 'ops');
   // A 100% ramp line is a ramp, not a discount. Hand-built quotes: ramp read from the RAMP line's term.
   assert.deepEqual(needs([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P3M' })]), { level: 'manager', reasons: ['3-month ramp'] });
   assert.equal(needs([line({ name: 'RAMP AE', hs_discount_percentage: '100', hs_recurring_billing_period: 'P4M' })]).level, 'manager');

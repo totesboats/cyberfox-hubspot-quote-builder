@@ -131,12 +131,10 @@ function per(line) {
 
 // Why the quote needs approval and at which tier, from the line items (same policy as the Quote Approval
 // Workflow): { level: 'none' | 'manager' | 'ops', reasons }.
-// Discounts show and compare as whole percents. HubSpot can store a recalculated discount such as 49.0001
-// (worked back from the rounded line amount), which should read and route as 49%. Any discount above 0 counts as at least 1%.
-const wholePct = (v) => {
-  const n = num(v);
-  return n > 0 ? Math.max(1, Math.round(n)) : 0;
-};
+// Discounts show and compare as whole percents, rounded to the nearest whole number the same way as the HubSpot
+// "Approval Discount %" calculation (round_nearest(..., 0)), so a discount worked back from a rounded line amount
+// (49.0001) reads and routes as 49%, and the Teams card and the HubSpot Quote Approval Workflow always agree.
+const wholePct = (v) => Math.max(0, Math.round(num(v)));
 
 function approvalNeeds(lines) {
   const reasons = [];
