@@ -131,13 +131,20 @@ function per(line) {
 
 // Why the quote needs approval and at which tier, from the line items (same policy as the Quote Approval
 // Workflow): { level: 'none' | 'manager' | 'ops', reasons }.
+// Discounts show and compare as whole percents. HubSpot can store a recalculated discount such as 49.0001
+// (worked back from the rounded line amount), which should read and route as 49%. Any discount above 0 counts as at least 1%.
+const wholePct = (v) => {
+  const n = num(v);
+  return n > 0 ? Math.max(1, Math.round(n)) : 0;
+};
+
 function approvalNeeds(lines) {
   const reasons = [];
   let maxDiscount = 0;
   let maxDiscountLine = null;
   for (const l of lines) {
     if (isRamp(l) || isCoterm(l)) continue;
-    const d = l.approval_discount != null && l.approval_discount !== '' ? num(l.approval_discount) : num(l.hs_discount_percentage);
+    const d = wholePct(l.approval_discount != null && l.approval_discount !== '' ? l.approval_discount : l.hs_discount_percentage);
     if (d > maxDiscount) {
       maxDiscount = d;
       maxDiscountLine = l;
@@ -230,7 +237,7 @@ function buildCard(d, mode = 'open') {
   // phone. Each line: product name and Net on one row (Net sized to fit), then qty, unit price, discount and term
   // underneath. Works the same on desktop and mobile. Split by product (and new vs co-term) like the quote.
   const lineRow = (l, i) => {
-    const pct = num(l.hs_discount_percentage);
+    const pct = wholePct(l.hs_discount_percentage);
     const disc = pct > 0 ? `${pct}% off` : num(l.discount) > 0 ? `${money(l.discount, currency)} off` : '';
     const term = termMonths(l);
     const details = [`Qty ${num(l.quantity).toLocaleString('en-US')}`, `${money(l.price, currency)} each`, disc, term ? `${term} mo` : ''].filter(Boolean).join(' \u00b7 ');
