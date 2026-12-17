@@ -506,7 +506,7 @@ function priceBand(input, setup, catalog, result) {
 
 // Timus SASE: priced from the Timus SKUs in the product library. Standard agreements bill a
 // "Monthly Minimum" line at the minimum the rep sets (the SKU price by default); satisfaction-guarantee
-// agreements use a SATGAT SKU. The rep enters the per-user and per-gateway prices, which print on the
+// agreements use a SATGAT SKU (also at any price the rep sets; the tier SKU's price by default). The rep enters the per-user and per-gateway prices, which print on the
 // quote through the deal properties Timus Price Per User / Timus Price Per Gateway. Endpoint Network Control
 // is an endpoint commit plan + Additional Endpoints (no rates).
 const entered = (v) => v !== '' && v !== null && v !== undefined && Number.isFinite(Number(v));
@@ -820,14 +820,25 @@ function priceTimus(input, setup, catalog, result) {
       result.error = satgatTiers.length ? `Pick a SATGAT tier (${satgatTiers.map((t) => formatMoney(t, 0)).join(', ')}).` : 'No SATGAT SKUs are tagged for the Quote Builder.';
       return result;
     }
-    minimum = tier;
-    const unpriced = missingPriceError([product], catalog.currency || 'USD');
-    if (unpriced) {
-      result.error = unpriced;
+    // Like the monthly minimum, the rep can set any SATGAT price (in the deal's currency); blank = the tier SKU's price.
+    const repPrice = entered(input.satgatPrice) && toNum(input.satgatPrice) > 0;
+    if (!repPrice && product.missingPrice) {
+      result.error = `${missingPriceError([product], catalog.currency || 'USD')} Or enter the SATGAT price in ${catalog.currency}.`;
       return result;
     }
+    minimum = repPrice ? round2(toNum(input.satgatPrice)) : product.price;
     result.lines.push(
-      makeLine({ family: 'timus', kind: 'satgat', productId: product.id, name: product.name, sku: product.sku, quantity: 1, unitPrice: product.price, discountPct: result.discountPct, annual: false })
+      makeLine({
+        family: 'timus',
+        kind: 'satgat',
+        productId: product.id,
+        name: minimum === product.price ? product.name : `${product.name} - ${formatMoney(minimum, 0)}`,
+        sku: product.sku,
+        quantity: 1,
+        unitPrice: minimum,
+        discountPct: result.discountPct,
+        annual: false,
+      })
     );
   } else {
     const product = catalog.timus.minimum;

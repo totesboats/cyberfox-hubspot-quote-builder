@@ -211,6 +211,15 @@ test('Timus: SATGAT tiers come from the tagged SATGAT SKUs', () => {
   assert.deepEqual(sat.timus.satgatTiers, [250, 1000]);
   assert.equal(P.priceProduct(timus({ agreement: 'satgat', satgatTier: '' }), MSP, CATALOG).lines[0].sku, 'Timus SASE - SATGAT');
   assert.match(P.priceProduct(timus({ agreement: 'satgat', satgatTier: 500 }), MSP, CATALOG).error, /Pick a SATGAT tier/);
+  // Any SATGAT price, like the monthly minimum: the tier's SKU at the rep's price, named with the amount.
+  const custom = P.priceProduct(timus({ agreement: 'satgat', satgatTier: 250, satgatPrice: 375, minimum: '' }), MSP, CATALOG);
+  assert.deepEqual([custom.error, custom.lines[0].sku, custom.lines[0].unitPrice, custom.lines[0].name], ['', 'Timus SASE - SATGAT', 375, `${CATALOG.timus.satgat[250].name} - $375`]);
+  assert.equal(custom.timus.minimum, 375);
+  const disc = P.priceProduct(timus({ agreement: 'satgat', satgatTier: 1000, satgatPrice: 1200, discountPct: 10 }), MSP, CATALOG);
+  assert.equal(disc.lines[0].net, 1080);
+  // Blank price = the SKU price, and the SKU name stays as it is.
+  const blank = P.priceProduct(timus({ agreement: 'satgat', satgatTier: 1000, satgatPrice: '' }), MSP, CATALOG);
+  assert.deepEqual([blank.lines[0].unitPrice, blank.lines[0].name], [1000, CATALOG.timus.satgat[1000].name]);
 });
 
 test('Timus: rep must enter the per-user and per-gateway prices', () => {

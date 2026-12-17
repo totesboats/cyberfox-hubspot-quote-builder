@@ -276,13 +276,18 @@ test('Timus: rep enters per-user and per-gateway prices; they print as deal toke
   await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'sat-1' })));
   assert.deepEqual(r.find(Select, { name: 'sat-1' }).props.options.map((o) => o.value), ['250', '500']);
   r.find(Select, { name: 'sat-1' }).trigger('onChange', '500');
+  // Any SATGAT price, like the monthly minimum.
+  await r.waitFor(() => assert.ok(r.maybeFind(NumberInput, { name: 'satp-1' })));
+  assert.equal(r.find(NumberInput, { name: 'satp-1' }).props.label, 'SATGAT price');
+  r.find(NumberInput, { name: 'satp-1' }).trigger('onChange', 650);
+  await r.waitFor(() => assert.match(text(r.getRootNode()), /\$650\.00\/mo/));
 
   r.find(Button, (n) => /Continue/.test(text(n))).trigger('onClick');
   await r.waitFor(() => assert.equal(r.find(StepIndicator).props.currentStep, 2));
   const token = (label) => r.find(DescriptionListItem, { label }).text;
   assert.equal(token('Timus Price Per User'), '4.50');
   assert.equal(token('Timus Price Per Gateway'), '50.00');
-  assert.equal(token('Timus New Minimum Commitment Amount'), '500');
+  assert.equal(token('Timus New Minimum Commitment Amount'), '650');
   assert.equal(r.maybeFind(DescriptionListItem, { label: 'Timus Price List' }), null);
 });
 

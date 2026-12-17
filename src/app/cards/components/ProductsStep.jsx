@@ -144,6 +144,17 @@ function TimusFields({ input, priced, onUpdate }) {
           onChange={(v) => onUpdate({ minimum: v })}
         />
       )}
+      {satgat && !locked && (
+        <NumberInput
+          label="SATGAT price"
+          name={`satp-${input.uid}`}
+          tooltip="Monthly price for the SATGAT line. Blank = the tier's SKU price."
+          min={0}
+          precision={2}
+          value={num(input.satgatPrice)}
+          onChange={(v) => onUpdate({ satgatPrice: v })}
+        />
+      )}
       {enc && encTiers.length > 0 && (
         <Select
           label="Plan"
