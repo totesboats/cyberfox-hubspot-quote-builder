@@ -23,6 +23,15 @@ test('classify: skips one-offs, legacy packs in PB6, and products outside builde
   assert.equal(classify(P('MSP Gold - 400 Users', 'MSP-012-400', 'PasswordBoss')), null);
 });
 
+test('classify: permanent no-year AutoElevate folders (2027 catalogue) tag catalogue SKUs and skip legacy plans', () => {
+  assert.deepEqual(classify(P('AutoElevate 25 Agent Plan Enterprise Month-to-Month Advanced', 'M2M-Advanced-AE-25-Agent-Commit-Monthly-E', 'AutoElevate - Advanced')).tags, {
+    qb_family: 'autoelevate', qb_edition: 'advanced', qb_component: 'base', qb_segment: 'ENT', qb_billing: 'm2m', qb_tier: '25',
+  });
+  assert.equal(classify(P('AutoElevate 10000 Agent Plan', 'Standard-AE-10000-Agent-Commit', 'AutoElevate - Standard')).tags.qb_tier, '10000');
+  assert.equal(classify(P('AutoElevate 2000 Agent Plan Enterprise Annual', 'Standard-AE-2000-Agent-Annual-Commit-E', 'AutoElevate - Standard', 'annually')).status, 'skip');
+  assert.equal(classify(P('AutoElevate 1000 Agent Plan Lyra', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra', 'AutoElevate - Advanced')).status, 'skip');
+});
+
 test('classify: Timus minimum and SATGAT', () => {
   const min = classify(P('Timus SASE - Monthly Minimum', 'Timus SASE - Monthly Minimum', 'Timus - Advanced 2026'));
   assert.equal(min.tags.qb_component, 'minimum');

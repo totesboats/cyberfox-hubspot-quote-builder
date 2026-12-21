@@ -14,9 +14,12 @@ export const PRICE_BOOK = '2026';
 
 // Which product folders feed the builder, and what they mean. Folders without a year don't change with the price book.
 const book = (prefix) => new RegExp(`^${prefix} ${PRICE_BOOK}`);
+// AutoElevate (from 2027): permanent SKUs with no year, in the permanent "AutoElevate - Standard" / "AutoElevate -
+// Advanced" folders; prices are updated on the same products each year. The 2026 folders stay matched until the
+// Jan 2027 switch (only active products are tagged, so the inactive permanent SKUs don't clash with them until then).
 const FOLDER_RULES = [
-  { folder: book('AutoElevate - Standard'), family: 'autoelevate', edition: 'standard' },
-  { folder: book('AutoElevate - Advanced'), family: 'autoelevate', edition: 'advanced' },
+  { folder: /^AutoElevate - Standard( 2026)?$/, family: 'autoelevate', edition: 'standard' },
+  { folder: /^AutoElevate - Advanced( 2026)?$/, family: 'autoelevate', edition: 'advanced' },
   { folder: book('DNS Filtering -'), family: 'dns', edition: 'standard' },
   { folder: book('Password Boss -'), family: 'password', edition: 'pack' },
   { folder: /^Password Boss 6/, family: 'password', edition: 'commit' },
@@ -28,6 +31,17 @@ const FOLDER_RULES = [
   { folder: /^Black ?point$/i, family: 'blackpoint', edition: 'response' },
   { folder: /^ThreatMate$/i, family: 'threatmate', edition: 'standard' },
 ];
+// Custom or retired AutoElevate plans that share the permanent folders but aren't in the price catalogue
+// (Lyra plans, one-off sizes, duplicates). Never offered in the builder, whatever their status.
+const LEGACY_AE_SKUS = new Set([
+  'Standard-AE-1500-Agent-Annual-Commit', 'Advanced-AE-32000-Agent-Annual-Commit-E', 'Standard-AE-400-Agent-Commit-Annual',
+  'Advanced-AE-400-Agent-Annual-Commit', 'Standard-AE-2000-Agent-Annual-Commit-E', 'M2M-Standard-AE-500-Agent-Commit-Additional-Agents-E+',
+  'M2M-Advanced-AE-500-Agent-Commit-Additional-Agents-E+', 'M2M-Advanced-AE-500-Agent-Commit-E', 'M2M-Standard-AE-500-Agent-Commit-E',
+  'Advanced-AE-40000-Agent-Commit', 'Advanced-AE-16000-Agent-Monthly-Commit-E', 'Standard-AE-1000-Agent-Commit-Monthly-Lyra-Additional-Agents+',
+  'Standard-AE-1000-Agent-Commit-Monthly-Lyra', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra-Additional-Agents+', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra',
+  'Advanced-AE-2500-Agent-Commit-Monthly-Lyra-Additional-Agents+', 'Advanced-AE-2500-Agent-Commit-Monthly-Lyra', 'M2M-Standard-AE-350-Agent-Commit-E1',
+  'M2M-Standard-AE-350-Agent-Commit-E', 'AE-10000-Agent-Commit', 'AE-200-Agent-Commit-Additional-Agents+',
+]);
 // MSP Process Verification Plus: technicians included in the plan (the base SKUs' description says "5 Technicians").
 const MSP_PROCESS_PLAN_TECHNICIANS = 5;
 const SATGAT_TIER = Object.fromEntries(Object.entries(TIMUS.satgatSkuByMinimum).map(([min, sku]) => [sku, Number(min)]));
@@ -41,6 +55,7 @@ export function classify(p) {
   const n = name.toLowerCase();
   const tags = { qb_family: rule.family, qb_edition: rule.edition };
   if (/1off/i.test(sku)) return { tags, status: 'skip', note: 'one-off SKU' };
+  if (rule.family === 'autoelevate' && (LEGACY_AE_SKUS.has(sku) || /lyra/i.test(sku))) return { tags, status: 'skip', note: 'custom or retired AutoElevate plan (not in the price catalogue)' };
   if (rule.edition === 'commit' && /pack/i.test(name)) return { tags, status: 'skip', note: 'legacy user pack in the PB6 folder' };
 
   if (rule.family === 'mspprocess') return classifyMspProcess(p, name, tags);

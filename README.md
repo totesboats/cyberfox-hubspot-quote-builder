@@ -116,9 +116,9 @@ hs project upload                        # build and deploy
 
 Then add the **Quote Builder** card to the Deal record tab layout (Settings › Objects › Deals › Record customization), install the app, and test on a sandbox deal first.
 
-## New price book (e.g. the 2027 SKUs)
+## Price changes and new price books
 
-The builder sells from one price book, set by `PRICE_BOOK` in `scripts/tag-products.mjs`. Changing it and re-running `tag-products` tags the new folders and untags the old book. Full checklist: `NEW-PRICE-BOOK.md`.
+AutoElevate (from 2027) uses permanent SKUs in the no-year folders "AutoElevate - Standard" and "AutoElevate - Advanced"; prices are updated on the same products each year, and 21 custom/retired plans in those folders are skipped via `LEGACY_AE_SKUS`. The 2027 AutoElevate prices are loaded and tagged but inactive until the 1 Jan switch. The other yearly families sell from `PRICE_BOOK` in `scripts/tag-products.mjs` (still `2026`); changing it and re-running `tag-products` tags the new folders and untags the old ones. Full checklist, including the Jan 1 steps: `NEW-PRICE-BOOK.md`.
 
 ## Product library findings (from the dry-run tagger)
 
