@@ -23,12 +23,13 @@ On 1 January, when Trevor says go:
 
 1. Set the 208 products in **AutoElevate - Standard** and **AutoElevate - Advanced** to **Active** (the folders hold nothing else).
 2. Set the 211 products in **AutoElevate - Standard 2026** and **AutoElevate - Advanced 2026** to **Inactive**.
-3. Timus (see below): set the 54 SASE Endpoint Plans in **Timus** to Active, and the three SATGAT SKUs to Inactive.
-4. Smoke test: on the test deal, build an MSP quote, an Enterprise quote, an Annual quote and a Month-to-Month quote, plus a Timus SASE quote with the ENC add-on, then compare them to the 2027 catalogue.
+3. Timus (see below): set the 54 SASE Endpoint Plans in **Timus** to Active, and the three SATGAT SKUs to Inactive. Leave the Monthly Minimum active for co-terms.
+4. Update the Timus quote templates for SASE Endpoint Plans + the ENC add-on (no per-user / per-gateway rates or monthly minimum on new SASE quotes).
+5. Smoke test: on the test deal, build an MSP quote, an Enterprise quote, an Annual quote and a Month-to-Month quote, plus a Timus SASE quote with the ENC add-on, then compare them to the 2027 catalogue.
 
 No `tag-products` run is needed on the day. The builder only offers active, tagged products, so the switch takes effect as soon as the statuses change. The push with the SASE builder changes must be done **before** Jan 1.
 
-Rollback: reverse steps 1 to 3.
+Rollback: reverse steps 1 to 3 (and switch back to the previous Timus templates).
 
 Later cleanup is optional. Remove `( 2026)?` from the two AutoElevate entries in `FOLDER_RULES`, then archive the two 2026 folders.
 
@@ -36,7 +37,7 @@ Later cleanup is optional. Remove `( 2026)?` from the two AutoElevate entries in
 
 1. Update the prices on the same products. Ask Claude and attach the new catalogue.
 2. Add any brand-new plan sizes as new products in the same folders.
-3. Add new custom or retired plans to `LEGACY_AE_SKUS`.
+3. Put new custom plans (Lyra pricing, one-off sizes) in the **One-Off SKUs** folder, never the AutoElevate folders.
 
 For a change that has to start on a set date, Claude can prepare the new prices and apply them on the day.
 
@@ -52,13 +53,13 @@ From 2027 a customer must buy a **Timus SASE Endpoint Plan**; **Endpoint Network
 
 How the builder behaves (automatic, by product status):
 
-- **Before the SASE plans are active:** unchanged. Agreements are Monthly minimum, SATGAT and ENC, with the per-user and per-gateway rates.
-- **Once the SASE plans are active for a segment:** Timus is quoted only as a SASE Endpoint Plan (endpoints + plan picker). Monthly minimum, SATGAT and the rate fields disappear. An **Add Endpoint Network Control** box adds the ENC plan for the same number of endpoints (or another number).
+- **Before the SASE plans are active (through 31 Dec):** unchanged. Agreements are Monthly minimum, SATGAT and ENC, with the per-user and per-gateway rates. ENC can be sold on its own for the pre-January promo.
+- **Once the SASE plans are active for a segment (from 1 Jan):** ENC is an add-on only, never on its own. Timus is quoted only as a SASE Endpoint Plan (endpoints + plan picker). Monthly minimum, SATGAT and the rate fields disappear. An **Add Endpoint Network Control** box adds the ENC plan for the same number of endpoints (or another number).
 - Enterprise quotes billed yearly use the annual SASE SKUs. MSP has monthly SASE SKUs only, and ENC has monthly SKUs only, so those lines bill monthly (the card says so).
 - SASE quotes don't write Timus Price Per User / Per Gateway / New Minimum Commitment Amount.
-- A Timus **co-term** still re-signs the company's monthly minimum, so keep the **Monthly Minimum** product active while existing monthly-minimum customers can be co-termed.
+- A Timus **co-term** re-signs what the customer has today: the company's monthly minimum. Keep the **Monthly Minimum** product active for these co-terms.
 
-On 1 January: activate the 54 SASE plans and set the 3 SATGAT SKUs to Inactive (step 3 above).
+On 1 January: activate the 54 SASE plans, set the 3 SATGAT SKUs to Inactive and update the Timus quote templates (steps 3 and 4 above).
 
 ## Other families: yearly folders
 
