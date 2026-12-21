@@ -118,7 +118,7 @@ Then add the **Quote Builder** card to the Deal record tab layout (Settings › 
 
 ## Price changes and new price books
 
-AutoElevate (from 2027) uses permanent SKUs in the no-year folders "AutoElevate - Standard" and "AutoElevate - Advanced"; prices are updated on the same products each year, and 21 custom/retired plans in those folders are skipped via `LEGACY_AE_SKUS`. The 2027 AutoElevate prices are loaded and tagged but inactive until the 1 Jan switch. The other yearly families sell from `PRICE_BOOK` in `scripts/tag-products.mjs` (still `2026`); changing it and re-running `tag-products` tags the new folders and untags the old ones. Full checklist, including the Jan 1 steps: `NEW-PRICE-BOOK.md`.
+AutoElevate (from 2027) uses permanent SKUs in the no-year folders "AutoElevate - Standard" and "AutoElevate - Advanced"; prices are updated on the same products each year; custom plans (Lyra, one-off sizes) live in One-Off SKUs. Timus (2027) lives in the permanent "Timus" folder: SASE Endpoint Plans (MSP monthly, Enterprise monthly and annual) with Endpoint Network Control as an optional add-on. Once the SASE SKUs are active for a segment, the card quotes Timus only as a SASE plan + ENC add-on (Monthly Minimum and SATGAT drop out; co-terms still re-sign the monthly minimum). The 2027 AutoElevate prices and the SASE plans are loaded and tagged but inactive until the 1 Jan switch. The other yearly families sell from `PRICE_BOOK` in `scripts/tag-products.mjs` (still `2026`); changing it and re-running `tag-products` tags the new folders and untags the old ones. Full checklist, including the Jan 1 steps: `NEW-PRICE-BOOK.md`.
 
 ## Product library findings (from the dry-run tagger)
 

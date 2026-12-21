@@ -28,8 +28,18 @@ test('classify: permanent no-year AutoElevate folders (2027 catalogue) tag catal
     qb_family: 'autoelevate', qb_edition: 'advanced', qb_component: 'base', qb_segment: 'ENT', qb_billing: 'm2m', qb_tier: '25',
   });
   assert.equal(classify(P('AutoElevate 10000 Agent Plan', 'Standard-AE-10000-Agent-Commit', 'AutoElevate - Standard')).tags.qb_tier, '10000');
-  assert.equal(classify(P('AutoElevate 2000 Agent Plan Enterprise Annual', 'Standard-AE-2000-Agent-Annual-Commit-E', 'AutoElevate - Standard', 'annually')).status, 'skip');
-  assert.equal(classify(P('AutoElevate 1000 Agent Plan Lyra', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra', 'AutoElevate - Advanced')).status, 'skip');
+  // Custom plans (Lyra etc.) live in One-Off SKUs, which the tagger never touches.
+  assert.equal(classify(P('AutoElevate 1000 Agent Plan Monthly Lyra', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra', 'One-Off SKUs')), null);
+});
+
+test('classify: Timus folder (2027) tags SASE Endpoint Plans by segment and billing, and ENC', () => {
+  assert.deepEqual(classify(P('Timus SASE 250 Endpoint Plan', 'Timus-SASE-250-Endpoint-Commit', 'Timus')).tags, {
+    qb_family: 'timus', qb_edition: 'advanced', qb_component: 'base', qb_tier: '250', qb_segment: 'MSP', qb_billing: 'monthly',
+  });
+  const ann = classify(P('Timus SASE 50 Endpoint Plan Additional Endpoints Enterprise Annual', 'Timus-SASE-50-Endpoint-Commit-Annual-Additional-Devices-E+', 'Timus', 'annually')).tags;
+  assert.deepEqual([ann.qb_component, ann.qb_segment, ann.qb_billing, ann.qb_tier], ['additional', 'ENT', 'annual', '50']);
+  assert.equal(classify(P('Timus SASE 100 Endpoint Plan Enterprise Monthly', 'Timus-SASE-100-Endpoint-Commit-Monthly-E', 'Timus')).tags.qb_billing, 'monthly');
+  assert.equal(classify(P('Timus ENC 250 Endpoint Plan', 'Timus-ENC-250-Endpoint-Commit', 'Timus')).tags.qb_tier, '250');
 });
 
 test('classify: Timus minimum and SATGAT', () => {

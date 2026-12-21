@@ -222,9 +222,16 @@ const TIMUS = {
     1000: 'Timus SASE - SATGAT III',
   },
   enc: { label: 'Endpoint Network Control', unit: 'endpoints', unitSingular: 'Endpoint', skuPattern: /^Timus-ENC-(\d+)-Endpoint-Commit/i },
+  // SASE Endpoint Plans (2027): endpoint commit plans (50 to 5,000) + Additional Endpoints, in the "Timus" folder.
+  // MSP monthly; Enterprise monthly or annual (qb_billing). Once these SKUs are active for a segment they REPLACE the
+  // Monthly Minimum and SATGAT agreements there, and ENC becomes an optional add-on to the SASE plan (you must buy a
+  // SASE plan to get ENC). Until then the builder keeps the 2026 agreements, so the switch is just product status.
+  sase: { label: 'SASE Endpoint Plan', unit: 'endpoints', unitSingular: 'Endpoint', skuPattern: /^Timus-SASE-(\d+)-Endpoint-Commit/i },
 };
-// Timus agreements the rep picks from, in order. `enc` only shows where ENC SKUs exist for the deal's segment.
+// Timus agreements the rep picks from, in order. Where the deal's segment has active SASE Endpoint Plan SKUs, `sase`
+// is the only agreement (ENC is its add-on). Otherwise the 2026 list; `enc` only where ENC SKUs exist for the segment.
 const TIMUS_AGREEMENTS = [
+  { value: 'sase', label: 'SASE Endpoint Plan' },
   { value: 'standard', label: 'Monthly minimum' },
   { value: 'satgat', label: 'Satisfaction guarantee (SATGAT)' },
   { value: 'enc', label: 'Endpoint Network Control' },

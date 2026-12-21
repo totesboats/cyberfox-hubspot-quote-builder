@@ -11,7 +11,7 @@ AutoElevate products have no year in the name, SKU or folder. Each year the pric
 | AutoElevate - Standard | Standard plans: MSP, Enterprise, Annual, Month-to-Month |
 | AutoElevate - Advanced | Advanced plans: same split |
 
-These two folders also hold 21 custom or retired plans: Lyra plans, one-off sizes and duplicates. They are listed in `LEGACY_AE_SKUS` in `scripts/tag-products.mjs`. The tagger always skips them, so they never show up in the builder.
+These two folders hold the price catalogue only. Custom plans (Lyra pricing, one-off sizes) and retired SKUs go in the **One-Off SKUs** folder; the 21 that were in the AutoElevate folders were moved there, inactive, in Dec 2026. An active product in One-Off SKUs can be quoted as a one-off SKU.
 
 ### The 2027 switch (status on 20 Dec 2026)
 
@@ -21,13 +21,14 @@ These two folders also hold 21 custom or retired plans: Lyra plans, one-off size
 
 On 1 January, when Trevor says go:
 
-1. Set the 208 catalogue products to **Active**. To find exactly these 208, filter the two folders for products that have **qb_family** set; the 21 legacy products have no qb_family. Do not activate the legacy products.
+1. Set the 208 products in **AutoElevate - Standard** and **AutoElevate - Advanced** to **Active** (the folders hold nothing else).
 2. Set the 211 products in **AutoElevate - Standard 2026** and **AutoElevate - Advanced 2026** to **Inactive**.
-3. Smoke test: on the test deal, build an MSP quote, an Enterprise quote, an Annual quote and a Month-to-Month quote, then compare them to the 2027 catalogue.
+3. Timus (see below): set the 54 SASE Endpoint Plans in **Timus** to Active, and the three SATGAT SKUs to Inactive.
+4. Smoke test: on the test deal, build an MSP quote, an Enterprise quote, an Annual quote and a Month-to-Month quote, plus a Timus SASE quote with the ENC add-on, then compare them to the 2027 catalogue.
 
-No push and no `tag-products` run is needed. The builder only offers active, tagged products, so the switch takes effect as soon as the statuses change.
+No `tag-products` run is needed on the day. The builder only offers active, tagged products, so the switch takes effect as soon as the statuses change. The push with the SASE builder changes must be done **before** Jan 1.
 
-Rollback: reverse steps 1 and 2.
+Rollback: reverse steps 1 to 3.
 
 Later cleanup is optional. Remove `( 2026)?` from the two AutoElevate entries in `FOLDER_RULES`, then archive the two 2026 folders.
 
@@ -39,20 +40,39 @@ Later cleanup is optional. Remove `( 2026)?` from the two AutoElevate entries in
 
 For a change that has to start on a set date, Claude can prepare the new prices and apply them on the day.
 
+## Timus: SASE Endpoint Plans with ENC as an add-on (2027)
+
+From 2027 a customer must buy a **Timus SASE Endpoint Plan**; **Endpoint Network Control (ENC)** is an optional add-on. Both live in the permanent **Timus** folder (no year).
+
+| Product | SKUs | Status on 20 Dec 2026 |
+|---|---|---|
+| SASE Endpoint Plans: 50 to 5,000 endpoints + Additional Endpoints | 18 MSP monthly, 18 Enterprise monthly, 18 Enterprise annual | Created and tagged, **Inactive** |
+| ENC Endpoint Plans: 100 to 5,000 endpoints + Additional Endpoints | 16 MSP, 16 Enterprise (monthly) | Active (unchanged prices), moved to **Timus** |
+| Monthly Minimum, SATGAT, SATGAT II, SATGAT III | 4 | Active, still in Timus - Advanced 2026 |
+
+How the builder behaves (automatic, by product status):
+
+- **Before the SASE plans are active:** unchanged. Agreements are Monthly minimum, SATGAT and ENC, with the per-user and per-gateway rates.
+- **Once the SASE plans are active for a segment:** Timus is quoted only as a SASE Endpoint Plan (endpoints + plan picker). Monthly minimum, SATGAT and the rate fields disappear. An **Add Endpoint Network Control** box adds the ENC plan for the same number of endpoints (or another number).
+- Enterprise quotes billed yearly use the annual SASE SKUs. MSP has monthly SASE SKUs only, and ENC has monthly SKUs only, so those lines bill monthly (the card says so).
+- SASE quotes don't write Timus Price Per User / Per Gateway / New Minimum Commitment Amount.
+- A Timus **co-term** still re-signs the company's monthly minimum, so keep the **Monthly Minimum** product active while existing monthly-minimum customers can be co-termed.
+
+On 1 January: activate the 54 SASE plans and set the 3 SATGAT SKUs to Inactive (step 3 above).
+
 ## Other families: yearly folders
 
-DNS Filtering, Password Boss packs, Timus and Bundles still use yearly folders. The builder sells from the year set by `PRICE_BOOK` in `scripts/tag-products.mjs`, which is currently `'2026'`.
+DNS Filtering, Password Boss packs and Bundles still use yearly folders (the 2026 Timus folder keeps only the Monthly Minimum and SATGAT SKUs). The builder sells from the year set by `PRICE_BOOK` in `scripts/tag-products.mjs`, which is currently `'2026'`.
 
 | 2026 folder | Next year's folder |
 |---|---|
 | DNS Filtering - 2026 | DNS Filtering - 2027 |
 | Password Boss - 2026 | Password Boss - 2027 |
-| Timus - Advanced 2026 | Timus - Advanced 2027 |
 | Bundles - 2026 | Bundles - 2027 |
 
 `Password Boss 6`, `Optimize365`, `MSP Process`, `BlackPoint` and `ThreatMate` have no year. Update their prices in place.
 
-Some families had no 2027 changes: Optimize365, and Timus ENC, which already has its 2026 Advanced folder. DNS Filtering and Password Manager were left out of the 2027 catalogue on purpose. So `PRICE_BOOK` stays `'2026'` for now.
+Optimize365 had no 2027 changes, and DNS Filtering and Password Manager were left out of the 2027 catalogue on purpose, so `PRICE_BOOK` stays `'2026'` for now.
 
 ### Switching a yearly family
 
@@ -75,6 +95,6 @@ Changing `PRICE_BOOK` does not change the AutoElevate rules.
 ## Things that apply to every family
 
 - Existing deals, line items and quotes keep their old lines and prices.
-- **Timus:** reps enter the per-user and per-gateway prices on each quote. If the Monthly Minimum or SATGAT SKUs are renamed, tell Claude; they are set in `TIMUS` in `shared/config.mjs`.
+- **Timus:** SKU names the builder relies on (Monthly Minimum, SATGAT, the `Timus-SASE-` and `Timus-ENC-` SKU patterns) are set in `TIMUS` in `shared/config.mjs`. Tell Claude if they change.
 - **AE Feature Type wording:** update `AE_FEATURE_TYPES` in `shared/config.mjs` if the quote text changes.
 - **Quote templates:** if template names change, check `TEMPLATE_HINTS`.

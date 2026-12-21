@@ -325,6 +325,38 @@ test('Timus Endpoint Network Control: endpoints and plan replace the rate fields
   assert.equal(r.find(Select, { name: 'enc-1' }).props.value, '250');
 });
 
+test('Timus 2027: SASE Endpoint Plan replaces the minimum and rates; ENC is an add-on checkbox', async () => {
+  const r = mk();
+  const timusCatalog = Object.assign({}, CATALOG_RESPONSE, {
+    products: CATALOG_RESPONSE.products.concat([
+      prod('Timus SASE - Monthly Minimum', 250, 'timus', 'advanced', 'MSP', 'monthly', null, 'minimum'),
+      prod('Timus-SASE-50-Endpoint-Commit', 500, 'timus', 'advanced', 'MSP', 'monthly', 50),
+      prod('Timus-SASE-50-Endpoint-Commit-Additional-Endpoints+', 10, 'timus', 'advanced', 'MSP', 'monthly', 50, 'additional'),
+      prod('Timus-SASE-100-Endpoint-Commit', 975, 'timus', 'advanced', 'MSP', 'monthly', 100),
+      prod('Timus-SASE-100-Endpoint-Commit-Additional-Endpoints+', 9.75, 'timus', 'advanced', 'MSP', 'monthly', 100, 'additional'),
+      prod('Timus-ENC-100-Endpoint-Commit', 500, 'timus', 'advanced', 'MSP', 'monthly', 100),
+      prod('Timus-ENC-100-Endpoint-Commit-Additional-Endpoints+', 5, 'timus', 'advanced', 'MSP', 'monthly', 100, 'additional'),
+    ]),
+  });
+  r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: timusCatalog }));
+  r.render(<QuoteBuilderApp />);
+  await r.waitFor(() => assert.ok(r.maybeFind(StepIndicator)));
+  r.find(Button, (n) => /Continue/.test(text(n))).trigger('onClick');
+  await r.waitFor(() => assert.equal(r.find(StepIndicator).props.currentStep, 1));
+  addProduct(r, 'Timus SASE');
+  await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'sase-1' })));
+  assert.deepEqual(r.find(Select, { name: 'ag-1' }).props.options.map((o) => o.label), ['SASE Endpoint Plan']);
+  for (const name of ['rate-1', 'gwrate-1', 'min-1']) assert.equal(r.maybeFind(NumberInput, { name }), null, name);
+  // 100 endpoints by default: the 100 plan.
+  await r.waitFor(() => assert.match(text(r.getRootNode()), /\$975\.00\/mo/));
+  assert.equal(r.find(Select, { name: 'sase-1' }).props.value, '100');
+  assert.equal(r.maybeFind(Select, { name: 'enc-1' }), null);
+  r.find(Checkbox, { name: 'encadd-1' }).trigger('onChange', true);
+  await r.waitFor(() => assert.ok(r.maybeFind(Select, { name: 'enc-1' })));
+  await r.waitFor(() => assert.match(text(r.getRootNode()), /\$1,475\.00\/mo/));
+  assert.equal(r.maybeFind(Alert, { title: "Can't price this product" }), null);
+});
+
 test('remove a product, untick Ramp, Remove ramp clears every Ramp box', async () => {
   const r = mk();
   r.mocks.runServerlessFunction.willCall(async () => ({ status: 'SUCCESS', response: CATALOG_RESPONSE }));

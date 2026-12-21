@@ -24,6 +24,9 @@ const FOLDER_RULES = [
   { folder: book('Password Boss -'), family: 'password', edition: 'pack' },
   { folder: /^Password Boss 6/, family: 'password', edition: 'commit' },
   { folder: /^Optimize365/, family: 'optimize365', edition: 'standard' },
+  // Timus (2027): the permanent "Timus" folder holds the SASE Endpoint Plans and the ENC add-on. The 2026 folder keeps
+  // the Monthly Minimum and SATGAT SKUs (co-terms of existing monthly minimums).
+  { folder: /^Timus$/, family: 'timus', edition: 'advanced' },
   { folder: book('Timus - Advanced'), family: 'timus', edition: 'advanced' },
   { folder: book('Bundles -'), family: 'bundle', edition: 'standard' },
   // Partner products (Dec 2026).
@@ -31,17 +34,8 @@ const FOLDER_RULES = [
   { folder: /^Black ?point$/i, family: 'blackpoint', edition: 'response' },
   { folder: /^ThreatMate$/i, family: 'threatmate', edition: 'standard' },
 ];
-// Custom or retired AutoElevate plans that share the permanent folders but aren't in the price catalogue
-// (Lyra plans, one-off sizes, duplicates). Never offered in the builder, whatever their status.
-const LEGACY_AE_SKUS = new Set([
-  'Standard-AE-1500-Agent-Annual-Commit', 'Advanced-AE-32000-Agent-Annual-Commit-E', 'Standard-AE-400-Agent-Commit-Annual',
-  'Advanced-AE-400-Agent-Annual-Commit', 'Standard-AE-2000-Agent-Annual-Commit-E', 'M2M-Standard-AE-500-Agent-Commit-Additional-Agents-E+',
-  'M2M-Advanced-AE-500-Agent-Commit-Additional-Agents-E+', 'M2M-Advanced-AE-500-Agent-Commit-E', 'M2M-Standard-AE-500-Agent-Commit-E',
-  'Advanced-AE-40000-Agent-Commit', 'Advanced-AE-16000-Agent-Monthly-Commit-E', 'Standard-AE-1000-Agent-Commit-Monthly-Lyra-Additional-Agents+',
-  'Standard-AE-1000-Agent-Commit-Monthly-Lyra', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra-Additional-Agents+', 'Advanced-AE-1000-Agent-Commit-Monthly-Lyra',
-  'Advanced-AE-2500-Agent-Commit-Monthly-Lyra-Additional-Agents+', 'Advanced-AE-2500-Agent-Commit-Monthly-Lyra', 'M2M-Standard-AE-350-Agent-Commit-E1',
-  'M2M-Standard-AE-350-Agent-Commit-E', 'AE-10000-Agent-Commit', 'AE-200-Agent-Commit-Additional-Agents+',
-]);
+// Custom plans (Lyra, one-off sizes) and retired AutoElevate SKUs live in the "One-Off SKUs" folder, never in the
+// AutoElevate folders, so the AutoElevate folders hold the price catalogue only (Dec 2026).
 // MSP Process Verification Plus: technicians included in the plan (the base SKUs' description says "5 Technicians").
 const MSP_PROCESS_PLAN_TECHNICIANS = 5;
 const SATGAT_TIER = Object.fromEntries(Object.entries(TIMUS.satgatSkuByMinimum).map(([min, sku]) => [sku, Number(min)]));
@@ -55,7 +49,6 @@ export function classify(p) {
   const n = name.toLowerCase();
   const tags = { qb_family: rule.family, qb_edition: rule.edition };
   if (/1off/i.test(sku)) return { tags, status: 'skip', note: 'one-off SKU' };
-  if (rule.family === 'autoelevate' && (LEGACY_AE_SKUS.has(sku) || /lyra/i.test(sku))) return { tags, status: 'skip', note: 'custom or retired AutoElevate plan (not in the price catalogue)' };
   if (rule.edition === 'commit' && /pack/i.test(name)) return { tags, status: 'skip', note: 'legacy user pack in the PB6 folder' };
 
   if (rule.family === 'mspprocess') return classifyMspProcess(p, name, tags);
@@ -70,7 +63,14 @@ export function classify(p) {
   if (rule.family === 'timus') {
     if (sku === TIMUS.minimumSku) Object.assign(tags, { qb_component: 'minimum', qb_tier: '' });
     else if (SATGAT_TIER[sku]) Object.assign(tags, { qb_component: 'satgat', qb_tier: String(SATGAT_TIER[sku]) });
-    else if (TIMUS.enc.skuPattern.test(sku)) {
+    else if (TIMUS.sase.skuPattern.test(sku)) {
+      // SASE Endpoint Plan + Additional Endpoints; Enterprise SKUs end in -E / -E+ and come monthly or annual.
+      const plan = sku.match(TIMUS.sase.skuPattern)[1];
+      const segment = /-E\+?$/i.test(sku) ? 'ENT' : 'MSP';
+      const billing = /annual/i.test(sku) ? 'annual' : 'monthly';
+      Object.assign(tags, { qb_component: /additional/i.test(sku) ? 'additional' : 'base', qb_tier: plan, qb_segment: segment, qb_billing: billing });
+      return { tags, status: 'ok', note: `Timus ${TIMUS.sase.label} ${segment} ${billing}` };
+    } else if (TIMUS.enc.skuPattern.test(sku)) {
       // Endpoint Network Control: plan + Additional Endpoints; Enterprise SKUs end in -E / -E+.
       const plan = sku.match(TIMUS.enc.skuPattern)[1];
       const segment = /-E\+?$/i.test(sku) ? 'ENT' : 'MSP';

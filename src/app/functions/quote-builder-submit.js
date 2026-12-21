@@ -187,9 +187,15 @@ var require_config = __commonJS({
         500: "Timus SASE - SATGAT II",
         1e3: "Timus SASE - SATGAT III"
       },
-      enc: { label: "Endpoint Network Control", unit: "endpoints", unitSingular: "Endpoint", skuPattern: /^Timus-ENC-(\d+)-Endpoint-Commit/i }
+      enc: { label: "Endpoint Network Control", unit: "endpoints", unitSingular: "Endpoint", skuPattern: /^Timus-ENC-(\d+)-Endpoint-Commit/i },
+      // SASE Endpoint Plans (2027): endpoint commit plans (50 to 5,000) + Additional Endpoints, in the "Timus" folder.
+      // MSP monthly; Enterprise monthly or annual (qb_billing). Once these SKUs are active for a segment they REPLACE the
+      // Monthly Minimum and SATGAT agreements there, and ENC becomes an optional add-on to the SASE plan (you must buy a
+      // SASE plan to get ENC). Until then the builder keeps the 2026 agreements, so the switch is just product status.
+      sase: { label: "SASE Endpoint Plan", unit: "endpoints", unitSingular: "Endpoint", skuPattern: /^Timus-SASE-(\d+)-Endpoint-Commit/i }
     };
     var TIMUS_AGREEMENTS = [
+      { value: "sase", label: "SASE Endpoint Plan" },
       { value: "standard", label: "Monthly minimum" },
       { value: "satgat", label: "Satisfaction guarantee (SATGAT)" },
       { value: "enc", label: "Endpoint Network Control" }
@@ -481,7 +487,7 @@ var require_pricing = __commonJS({
     function indexCatalog2(records, currency) {
       const cur = quoteCurrency2(currency);
       const tiers = {};
-      const timus = { minimum: null, satgat: {}, enc: {} };
+      const timus = { minimum: null, satgat: {}, enc: {}, sase: {} };
       const oneOffs = [];
       const issues = [];
       for (const record of records || []) {
@@ -497,7 +503,15 @@ var require_pricing = __commonJS({
         if (p.family === "timus") {
           if (p.component === "minimum") timus.minimum = p;
           else if (p.component === "satgat" && p.tier) timus.satgat[p.tier] = p;
-          else if ((p.component === "base" || p.component === "additional") && p.tier && p.segment) {
+          else if ((p.component === "base" || p.component === "additional") && p.tier && p.segment && TIMUS.sase.skuPattern.test(p.sku || "")) {
+            const slot2 = p.component;
+            const billing = p.billing === "annual" ? "annual" : "monthly";
+            const bySeg = timus.sase[p.segment] = timus.sase[p.segment] || {};
+            const byBill = bySeg[billing] = bySeg[billing] || {};
+            byBill[p.tier] = byBill[p.tier] || {};
+            if (byBill[p.tier][slot2]) issues.push(`Two Timus SASE ${slot2} SKUs for ${p.segment} ${billing} ${p.tier}: ${byBill[p.tier][slot2].sku} and ${p.sku}`);
+            else byBill[p.tier][slot2] = p;
+          } else if ((p.component === "base" || p.component === "additional") && p.tier && p.segment) {
             const slot2 = p.component;
             const bySeg = timus.enc[p.segment] = timus.enc[p.segment] || {};
             bySeg[p.tier] = bySeg[p.tier] || {};
@@ -955,57 +969,157 @@ var require_pricing = __commonJS({
       if (row.input.family === "oneoff") return row.priced.productName || FAMILIES.oneoff.label;
       return FAMILIES[row.input.family] ? FAMILIES[row.input.family].label : row.input.family;
     }
-    function timusAgreements(catalog, segment) {
-      const enc = !!(catalog && catalog.timus && catalog.timus.enc && Object.keys(catalog.timus.enc[segment] || {}).length);
-      return TIMUS_AGREEMENTS.filter((a) => a.value !== "enc" || enc);
+    function saseFor(catalog, segment) {
+      const bySeg = catalog && catalog.timus && catalog.timus.sase && catalog.timus.sase[segment];
+      return bySeg && Object.keys(bySeg).some((b) => Object.keys(bySeg[b] || {}).length) ? bySeg : null;
     }
-    function priceTimusEnc(input, setup, catalog, result) {
-      const units = TIMUS.enc;
-      const tiers = (catalog.timus.enc || {})[setup.segment];
-      const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
-      result.quantity = endpoints;
-      result.timus = { agreement: "enc", endpoints, encTiers: [], agreements: timusAgreements(catalog, setup.segment) };
+    function encFor(catalog, segment) {
+      const tiers = catalog && catalog.timus && catalog.timus.enc && catalog.timus.enc[segment];
+      return tiers && Object.keys(tiers).length ? tiers : null;
+    }
+    function timusAgreements(catalog, segment) {
+      if (saseFor(catalog, segment)) return TIMUS_AGREEMENTS.filter((a) => a.value === "sase");
+      const enc = !!encFor(catalog, segment);
+      return TIMUS_AGREEMENTS.filter((a) => a.value !== "sase" && (a.value !== "enc" || enc));
+    }
+    function priceEndpointPlan({ units, tiers, endpoints, requestedTier, annual, discountPct, currency, missingLabel }) {
+      const out = { error: "", lines: [], hint: "", warn: false, tierOptions: [], chosen: null, best: null, cheapest: null };
       if (!tiers || !Object.keys(tiers).length) {
-        result.error = `${units.label} isn't available for ${setup.segment} yet (no ${setup.segment} ENC SKUs in HubSpot). Pick another agreement.`;
-        return result;
+        out.error = missingLabel;
+        return out;
       }
       const { options, best, cheapest } = tierOptionsFor(tiers, endpoints);
       if (!best) {
-        result.error = `No ${units.label} plan SKUs are tagged for ${setup.segment}.`;
-        return result;
+        out.error = missingLabel;
+        return out;
       }
-      const requested = input.encTier != null && input.encTier !== "" ? toNum(input.encTier, null) : null;
+      const requested = requestedTier != null && requestedTier !== "" ? toNum(requestedTier, null) : null;
       const chosen = options.find((o) => o.tier === requested) || best;
-      result.timus.encTiers = options.map((o) => ({ value: String(o.tier), label: `${formatInt(o.tier)} ${units.unit} \u2014 ${formatMoney(o.cost)}/mo${o === cheapest && cheapest !== best ? " (lowest price)" : ""}`, cost: o.cost }));
-      result.chosenTier = chosen.tier;
-      result.bestTier = best.tier;
-      result.cheapestTier = cheapest.tier;
+      const per = annual ? "/yr" : "/mo";
+      Object.assign(out, { chosen, best, cheapest });
+      out.tierOptions = options.map((o) => ({ value: String(o.tier), label: `${formatInt(o.tier)} ${units.unit} \u2014 ${formatMoney(o.cost)}${per}${o === cheapest && cheapest !== best ? " (lowest price)" : ""}`, cost: o.cost }));
       if (!endpoints) {
-        result.error = `Enter how many ${units.unit} to quote.`;
-        return result;
+        out.error = `Enter how many ${units.unit} to quote.`;
+        return out;
       }
-      const unpriced = missingPriceError([chosen.base, chosen.additional && chosen.addQty > 0 ? chosen.additional : null], catalog.currency || "USD");
+      const unpriced = missingPriceError([chosen.base, chosen.additional && chosen.addQty > 0 ? chosen.additional : null], currency);
       if (unpriced) {
-        result.error = unpriced;
+        out.error = unpriced;
+        return out;
+      }
+      const line = (p, kind, quantity) => makeLine({ family: "timus", kind, productId: p.id, name: p.name, sku: p.sku, quantity, unitPrice: p.price, discountPct, annual });
+      out.lines.push(line(chosen.base, "base", chosen.baseQty));
+      if (chosen.additional && chosen.addQty > 0) out.lines.push(line(chosen.additional, "additional", chosen.addQty));
+      const extra = chosen.addQty > 0 ? ` + ${formatInt(chosen.addQty)} additional ${units.unit}` : "";
+      out.hint = `${formatInt(chosen.tier)}-${units.unitSingular.toLowerCase()} plan${extra} for ${formatInt(endpoints)} ${units.unit}.`;
+      if (chosen !== best) out.hint += ` Rounded up from the default ${formatInt(best.tier)} plan.`;
+      if (cheapest.cost < chosen.cost - 1e-9) {
+        out.hint += ` The ${formatInt(cheapest.tier)} plan covers it for ${formatMoney(cheapest.cost)}${per}, ${formatMoney(chosen.cost - cheapest.cost)}${per} less.`;
+        out.warn = true;
+      }
+      return out;
+    }
+    function priceTimusEnc(input, setup, catalog, result) {
+      const units = TIMUS.enc;
+      const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
+      result.quantity = endpoints;
+      result.timus = { agreement: "enc", endpoints, encTiers: [], agreements: timusAgreements(catalog, setup.segment) };
+      const plan = priceEndpointPlan({
+        units,
+        tiers: encFor(catalog, setup.segment),
+        endpoints,
+        requestedTier: input.encTier,
+        annual: false,
+        discountPct: result.discountPct,
+        currency: catalog.currency || "USD",
+        missingLabel: encFor(catalog, setup.segment) ? `No ${units.label} plan SKUs are tagged for ${setup.segment}.` : `${units.label} isn't available for ${setup.segment} yet (no ${setup.segment} ENC SKUs in HubSpot). Pick another agreement.`
+      });
+      result.timus.encTiers = plan.tierOptions;
+      if (plan.best) Object.assign(result, { chosenTier: plan.chosen.tier, bestTier: plan.best.tier, cheapestTier: plan.cheapest.tier });
+      if (plan.error) {
+        result.error = plan.error;
         return result;
       }
-      const line = (p, kind, quantity) => makeLine({ family: "timus", kind, productId: p.id, name: p.name, sku: p.sku, quantity, unitPrice: p.price, discountPct: result.discountPct, annual: false });
-      result.lines.push(line(chosen.base, "base", chosen.baseQty));
-      if (chosen.additional && chosen.addQty > 0) result.lines.push(line(chosen.additional, "additional", chosen.addQty));
-      const extra = chosen.addQty > 0 ? ` + ${formatInt(chosen.addQty)} additional ${units.unit}` : "";
-      result.hint = `${formatInt(chosen.tier)}-${units.unitSingular.toLowerCase()} plan${extra} for ${formatInt(endpoints)} ${units.unit}.`;
-      if (chosen !== best) result.hint += ` Rounded up from the default ${formatInt(best.tier)} plan.`;
-      if (cheapest.cost < chosen.cost - 1e-9) {
-        result.hint += ` The ${formatInt(cheapest.tier)} plan covers it for ${formatMoney(cheapest.cost)}/mo, ${formatMoney(chosen.cost - cheapest.cost)}/mo less.`;
-        result.hintLevel = "warning";
-      }
+      result.lines.push(...plan.lines);
+      result.hint = plan.hint;
+      if (plan.warn) result.hintLevel = "warning";
       if (setup.billing !== "monthly") {
         result.hint = `Timus SASE bills monthly, whatever billing is set for the quote. ${result.hint}`;
         result.hintLevel = "warning";
       }
       return result;
     }
+    function priceTimusSase(input, setup, catalog, result) {
+      const units = TIMUS.sase;
+      const sase = saseFor(catalog, setup.segment);
+      const wantsAnnual = setup.billing === "annual";
+      const annual = wantsAnnual && !!(sase.annual && Object.keys(sase.annual).length);
+      const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
+      const encTiers = encFor(catalog, setup.segment);
+      const encAddon = !!input.encAddon && !!encTiers;
+      const encEndpoints = input.encEndpoints === "" || input.encEndpoints == null ? endpoints : Math.max(0, Math.round(toNum(input.encEndpoints)));
+      result.quantity = endpoints;
+      result.annual = annual;
+      result.timus = { agreement: "sase", endpoints, saseTiers: [], encAvailable: !!encTiers, encAddon, encEndpoints, encTiers: [], annual, agreements: timusAgreements(catalog, setup.segment) };
+      const currency = catalog.currency || "USD";
+      const plan = priceEndpointPlan({
+        units,
+        tiers: sase[annual ? "annual" : "monthly"],
+        endpoints,
+        requestedTier: input.saseTier,
+        annual,
+        discountPct: result.discountPct,
+        currency,
+        missingLabel: `No ${setup.segment} ${annual ? "annual" : "monthly"} ${units.label} SKUs are tagged for the Quote Builder.`
+      });
+      result.timus.saseTiers = plan.tierOptions;
+      if (plan.best) Object.assign(result, { chosenTier: plan.chosen.tier, bestTier: plan.best.tier, cheapestTier: plan.cheapest.tier });
+      if (plan.error) {
+        result.error = plan.error;
+        return result;
+      }
+      const hints = [`SASE: ${plan.hint}`];
+      let warn = plan.warn;
+      if (wantsAnnual && !annual) {
+        hints.unshift(`${setup.segment} SASE plans bill monthly, whatever billing is set for the quote.`);
+        warn = true;
+      }
+      if (encAddon) {
+        const enc = priceEndpointPlan({
+          units: TIMUS.enc,
+          tiers: encTiers,
+          endpoints: encEndpoints,
+          requestedTier: input.encTier,
+          annual: false,
+          discountPct: result.discountPct,
+          currency,
+          missingLabel: `No ${TIMUS.enc.label} plan SKUs are tagged for ${setup.segment}.`
+        });
+        result.timus.encTiers = enc.tierOptions;
+        if (enc.chosen) result.timus.encChosenTier = enc.chosen.tier;
+        if (enc.error) {
+          result.error = `${TIMUS.enc.label}: ${enc.error}`;
+          return result;
+        }
+        plan.lines.push(...enc.lines);
+        hints.push(`ENC add-on: ${enc.hint}`);
+        if (enc.warn) warn = true;
+        if (encEndpoints > endpoints) {
+          hints.push(`ENC covers more ${units.unit} (${formatInt(encEndpoints)}) than the SASE plan (${formatInt(endpoints)}).`);
+          warn = true;
+        }
+        if (setup.billing !== "monthly") {
+          hints.push("ENC bills monthly (no annual ENC SKUs).");
+          warn = true;
+        }
+      }
+      result.lines.push(...plan.lines);
+      result.hint = hints.join(" ");
+      if (warn) result.hintLevel = "warning";
+      return result;
+    }
     function priceTimus(input, setup, catalog, result) {
+      if (!input.coterm && saseFor(catalog, setup.segment)) return priceTimusSase(input, setup, catalog, result);
       if (input.agreement === "enc" && !input.coterm) return priceTimusEnc(input, setup, catalog, result);
       const userRate = round2(toNum(input.userRate));
       const gatewayRate = round2(toNum(input.gatewayRate));
@@ -1413,7 +1527,7 @@ var require_pricing = __commonJS({
         properties.ae_feature_type_details = quote.aeFeature.details;
       }
       const timusRow = quote.rows.find((r) => r.input.family === "timus" && r.usable && r.lineType !== LINE_TYPES.coterm);
-      if (timusRow && timusRow.priced.timus && timusRow.priced.timus.agreement !== "enc") {
+      if (timusRow && timusRow.priced.timus && !["enc", "sase"].includes(timusRow.priced.timus.agreement)) {
         const t = timusRow.priced.timus;
         Object.assign(properties, {
           timus_price_per_user: t.userRate.toFixed(2),

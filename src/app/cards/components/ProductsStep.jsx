@@ -98,8 +98,61 @@ function OneOffFields({ input, priced, oneOffs, onUpdate }) {
   );
 }
 
+// 2027 Timus: SASE Endpoint Plan (endpoints + plan) with an optional Endpoint Network Control add-on.
+function TimusSaseFields({ input, priced, onUpdate }) {
+  const t = priced.timus || {};
+  const saseTiers = t.saseTiers || [];
+  const encTiers = t.encTiers || [];
+  return (
+    <Flex direction="column" gap="medium">
+      <Row>
+        <Select label="Agreement" name={`ag-${input.uid}`} options={[{ label: 'SASE Endpoint Plan', value: 'sase' }]} value="sase" readOnly onChange={() => {}} />
+        <NumberInput label="Endpoints" name={`ep-${input.uid}`} min={0} precision={0} value={Number(input.endpoints) || 0} onChange={(v) => onUpdate({ endpoints: v, saseTier: '' })} />
+        {saseTiers.length > 0 && (
+          <Select
+            label={t.annual ? 'Plan (billed yearly)' : 'Plan'}
+            name={`sase-${input.uid}`}
+            options={saseTiers.map((o) => ({ label: o.label, value: o.value }))}
+            value={String(priced.chosenTier || '')}
+            onChange={(v) => onUpdate({ saseTier: Number(v) })}
+          />
+        )}
+        <NumberInput label="Discount %" name={`disc-${input.uid}`} min={0} max={100} precision={2} value={Number(input.discountPct) || 0} onChange={(v) => onUpdate({ discountPct: v })} />
+      </Row>
+      {t.encAvailable && (
+        <Row>
+          <Checkbox name={`encadd-${input.uid}`} checked={!!input.encAddon} onChange={(v) => onUpdate({ encAddon: !!v, encTier: '' })}>
+            Add Endpoint Network Control
+          </Checkbox>
+          {input.encAddon && (
+            <NumberInput
+              label="ENC endpoints"
+              name={`encep-${input.uid}`}
+              tooltip="Blank = the same number as the SASE plan."
+              min={0}
+              precision={0}
+              value={input.encEndpoints === '' || input.encEndpoints == null ? undefined : Number(input.encEndpoints)}
+              onChange={(v) => onUpdate({ encEndpoints: v, encTier: '' })}
+            />
+          )}
+          {input.encAddon && encTiers.length > 0 && (
+            <Select
+              label="ENC plan"
+              name={`enc-${input.uid}`}
+              options={encTiers.map((o) => ({ label: o.label, value: o.value }))}
+              value={String(t.encChosenTier || '')}
+              onChange={(v) => onUpdate({ encTier: Number(v) })}
+            />
+          )}
+        </Row>
+      )}
+    </Flex>
+  );
+}
+
 function TimusFields({ input, priced, onUpdate }) {
   const t = priced.timus || { satgatTiers: [] };
+  if (t.agreement === 'sase') return <TimusSaseFields input={input} priced={priced} onUpdate={onUpdate} />;
   // A Timus co-term re-signs the company's Timus Committed MRR: only the discount can change.
   const locked = !!input.coterm;
   const agreement = input.agreement || 'standard';
@@ -107,7 +160,7 @@ function TimusFields({ input, priced, onUpdate }) {
   const enc = agreement === 'enc';
   // Endpoint Network Control is only offered where the deal's segment has ENC SKUs (MSP and Enterprise); a quote that
   // already picked it keeps it in the list so the error explains why it can't price.
-  const offered = t.agreements || TIMUS_AGREEMENTS.filter((a) => a.value !== 'enc');
+  const offered = t.agreements || TIMUS_AGREEMENTS.filter((a) => a.value !== 'enc' && a.value !== 'sase');
   const agreements = offered.some((a) => a.value === agreement) ? offered : offered.concat(TIMUS_AGREEMENTS.filter((a) => a.value === agreement));
   const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
   const encTiers = t.encTiers || [];
