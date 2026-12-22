@@ -2,7 +2,7 @@
 'use strict';
 // Pure pricing, ramp and approval logic shared by the card (live preview) and the
 // submit function (authoritative rebuild). No HubSpot calls in here.
-const { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require('./config.js');
+const { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, APPROVAL_RULES, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require('./config.js');
 
 function toNum(v, fallback = 0) {
   const n = typeof v === 'number' ? v : parseFloat(v);
@@ -1227,6 +1227,10 @@ function buildQuote(setup, inputs, rampInput, catalog) {
       maxDiscountFamily = r.family;
     }
   }
+  // Each product is checked against its own approval limits (Dec 22 2026).
+  const approvalItems = rows
+    .filter((r) => r.usable)
+    .map((r) => ({ family: r.family, label: r.label, discountPct: r.input.coterm ? 0 : r.priced.discountPct, rampMonths: r.rampMonths }));
 
   const totals = {
     mrr: round2(mrr),
@@ -1242,9 +1246,7 @@ function buildQuote(setup, inputs, rampInput, catalog) {
 
   // Approval looks at the longest ramp on the quote (each RAMP line also carries its own product's total).
   const approval = evaluateApproval({
-    maxDiscountPct,
-    maxDiscountFamily,
-    rampMonths: longestRamp,
+    items: approvalItems,
     salesTeam: setup.salesTeam,
     templateType: setup.templateType,
   });
@@ -1258,28 +1260,46 @@ function buildQuote(setup, inputs, rampInput, catalog) {
   return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: (catalog && catalog.oneOffs) || [], currency: (catalog && catalog.currency) || QUOTE_DEFAULTS.currency };
 }
 
-function evaluateApproval({ maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
-  // Dec 2026: any discount or ramp needs approval; over 50% / over 5 months is Ops only.
+const LEVELS = ['none', 'manager', 'ops'];
+// 0 = pre-approved, 1 = sales manager, 2 = Ops only, for one value against { auto, manager }.
+function tierOf(value, limits) {
+  if (!(value > 0) || value <= limits.auto) return 0;
+  return value <= limits.manager ? 1 : 2;
+}
+function approvalRulesFor(family) {
+  return APPROVAL_RULES[family] || APPROVAL_RULES.default;
+}
+
+// Approval for a quote. `items`: one per product { family, label, discountPct, rampMonths } (co-term discount 0).
+// The older form ({ maxDiscountPct, maxDiscountFamily, rampMonths }) is checked as one item.
+/** @param {{ items?: Array<{ family?: string|null, label?: string, discountPct?: number, rampMonths?: number }>, maxDiscountPct?: number, maxDiscountFamily?: string|null, rampMonths?: number, salesTeam?: string, templateType?: string }} args */
+function evaluateApproval({ items, maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
+  const list = items || [{ family: maxDiscountFamily || null, discountPct: maxDiscountPct || 0, rampMonths: rampMonths || 0 }];
   const reasons = [];
-  const opsDiscount = maxDiscountPct > APPROVAL.opsDiscountAbovePct;
-  const opsRamp = rampMonths > APPROVAL.opsRampAboveMonths;
-  if (maxDiscountPct > 0) {
-    const label = maxDiscountFamily && FAMILIES[maxDiscountFamily] ? FAMILIES[maxDiscountFamily].label : 'a product';
-    reasons.push(`${maxDiscountPct}% discount on ${label} (${opsDiscount ? `over ${APPROVAL.opsDiscountAbovePct}%: Ops only` : `up to ${APPROVAL.opsDiscountAbovePct}%: sales manager`})`);
+  let top = 0;
+  for (const it of list) {
+    const rules = approvalRulesFor(it.family);
+    const label = it.label || (it.family && FAMILIES[it.family] ? FAMILIES[it.family].label : 'a product');
+    // Whole percents, rounded like the HubSpot "Approval Discount %" property, so 10.4% reads and routes as 10%.
+    const d = Math.max(0, Math.round(toNum(it.discountPct)));
+    const r = Math.max(0, Math.round(toNum(it.rampMonths)));
+    const dt = tierOf(d, rules.discount);
+    const rt = tierOf(r, rules.ramp);
+    const say = (t) => (t === 2 ? 'Ops only' : 'sales manager');
+    if (dt) reasons.push(`${d}% discount on ${label} (${say(dt)})`);
+    if (rt) reasons.push(`${r}-month ramp on ${label} (${say(rt)})`);
+    top = Math.max(top, dt, rt);
   }
-  if (rampMonths > 0) {
-    reasons.push(`${rampMonths}-month ramp (${opsRamp ? `over ${APPROVAL.opsRampAboveMonths} months: Ops only` : `up to ${APPROVAL.opsRampAboveMonths} months: sales manager`})`);
-  }
-  const level = opsDiscount || opsRamp ? 'ops' : reasons.length ? 'manager' : 'none';
+  const level = LEVELS[top];
   const approver = level === 'ops' ? APPROVAL.opsApprover : APPROVAL.approversByTeam[salesTeam] || APPROVAL.fallbackApprover;
   const legacy = templateType && templateType !== 'CPQ_QUOTE';
   return {
-    required: reasons.length > 0,
+    required: top > 0,
     level, // none | manager | ops
     reasons,
     approver,
     // Commerce Hub approval workflows only run on CPQ quotes.
-    manual: legacy && reasons.length > 0,
+    manual: legacy && top > 0,
   };
 }
 
@@ -1303,6 +1323,9 @@ function lineItemProperties(line, { billing, rampMonths, sessionId, currency }) 
     approval_discount: String(line.ramp || line.lineType === LINE_TYPES.coterm ? 0 : line.discountPct),
     // This product's total ramp length (all stages), so the approval rule sees a 2 + 2 ramp as 4 months.
     approval_ramp_months: String(line.ramp ? line.rampTotal || rampMonths || line.termMonths : 0),
+    // Writable copy of this product's total ramp (all stages) on each RAMP line: approval_ramp_months is a HubSpot
+    // calculated property (one stage's months), so the "Approval Level" property reads this one for multi-stage ramps.
+    qb_ramp_months: String(line.ramp ? line.rampTotal || rampMonths || line.termMonths : 0),
     [LINE_SOURCE_PROPERTY]: LINE_SOURCE_VALUE,
     [LINE_SESSION_PROPERTY]: sessionId,
   };
@@ -1489,4 +1512,4 @@ function validateSubmission(payload) {
   return errors;
 }
 
-module.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, validateSubmission };
+module.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, approvalRulesFor, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, validateSubmission };

@@ -189,14 +189,20 @@ export const MAX_RAMP_MONTHS = 12; // total across all ramp stages
 // A ramp can step down in stages, e.g. 2 months free then 2 months at 50% off.
 export const MAX_RAMP_STAGES = 4;
 
-// Approval policy (Dec 2026; mirrors the HubSpot Quote Approval Workflow and the Teams approval code step: keep
-// them in sync). No discount and no ramp: auto-approved. Any discount up to 50%, or a ramp up to 5 months (total of
-// all stages): the deal's sales manager or Ops. A discount over 50% or a ramp over 5 months: Ops only. Co-term
-// discounts never count (the company's existing discount, carried onto the new term). RAMP lines count as a ramp,
-// not a discount.
+// Approval policy (Dec 22 2026; mirrors the HubSpot line item property "Approval Level" used by the Quote Approval
+// Workflow, and the Teams approval code step: keep all three in sync). Each product has its own limits, checked per
+// product on the quote; the highest result wins. For discount (whole %, rounded) and ramp (total months of all
+// stages): up to `auto` = pre-approved, up to `manager` = the deal's sales manager (or Ops), above that = Ops only.
+// Co-term discounts never count. RAMP lines count as the ramp, not a discount. Ops can approve any quote.
+export const APPROVAL_RULES = {
+  dns: { discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 0 } }, // any discount or ramp: Ops
+  password: { discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 2 } }, // 1–2 month ramp: manager; any discount: Ops
+  optimize365: { discount: { auto: 0, manager: 30 }, ramp: { auto: 1, manager: 5 } },
+  autoelevate: { discount: { auto: 10, manager: 30 }, ramp: { auto: 2, manager: 5 } },
+  // Timus, MSP Process, Blackpoint, ThreatMate, one-offs not tied to a product, and any other line.
+  default: { discount: { auto: 0, manager: 50 }, ramp: { auto: 0, manager: 5 } },
+};
 export const APPROVAL = {
-  opsDiscountAbovePct: 50, // a discount over this is Ops only; any discount above 0 needs at least the sales manager
-  opsRampAboveMonths: 5, // a ramp over this (total of all stages) is Ops only; any ramp needs at least the sales manager
   opsApprover: 'Operations (Ops only)',
   approversByTeam: {
     MSP: 'Tina Harvey (MSP Sales Manager)',

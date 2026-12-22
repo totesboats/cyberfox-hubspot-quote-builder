@@ -3,7 +3,7 @@
 When a quote goes to **Pending approval**, a card is posted in the Teams approvals channel with the quote
 overview and line items. Line items are split by product like the quote (AutoElevate first), and on a
 co-term quote the new products come first under "New subscriptions", then the co-termed ones under "Current
-subscriptions (co-term)". Approval tiers (Dec 2026): any discount up to 50% or a ramp up to 5 months goes to the quote's sales manager (Tina for MSP, Adam for ENT, Julie for AM) or anyone in Ops; a discount over 50% or a ramp over 5 months is Ops only, and the card @mentions all four Ops approvers. Co-term discounts never count. A quote's owner can't approve it unless they're in Ops. The approver
+subscriptions (co-term)". Approval tiers are per product (Dec 22, 2026; see Who can approve below); Ops-only quotes @mention all four Ops approvers. Co-term discounts never count. When someone in Ops requests approval, the quote is approved straight away and no card is posted. The approver
 clicks **Approved** in Teams, and the quote is approved in HubSpot. Or they type what needs to change and click
 **Reject**: the quote is set to Rejected with the reason in Approval feedback, and the rep gets a Teams message.
 The card updates in place to show who approved or rejected it and when. The routed approver is @mentioned on the card so Teams notifies them, and the rep gets a Teams message when the quote is approved (or rejected). **Open in HubSpot** is always on the card. If the quote is approved, rejected or moved back to draft in HubSpot
@@ -30,14 +30,30 @@ Works for every quote, built with the Quote Builder or by hand. Nothing in the Q
 
 - The approver for the deal's **Sales Team**: MSP → Tina Harvey, ENT → Adam Friedman, AM → Julie Webb.
 - **Ops**: Trevor Brown, Harry Lampert, Alex Munson, Anthony Bellini.
-- Never the quote's own owner (HubSpot's rule: approvers can't approve their own quotes).
+- Ops can approve any quote. A quote's owner can't approve it in Teams unless they're in Ops.
+- **Ops self-approval:** when Trevor, Harry, Alex or Anthony requests approval (the user who set the quote to
+  Pending approval, or the quote owner if HubSpot doesn't say), the code step waits 8 seconds
+  (`QUOTE_APPROVALS_AUTO_APPROVE_DELAY_SECONDS`), checks the quote is still pending, approves it through the API
+  with "Auto-approved: requested by <name> (Ops)" in Approval feedback, and posts nothing to Teams.
 
 Anyone else who clicks Approved gets a reply saying who can approve it, and the card is posted again.
 The list is in `CONFIG` at the top of `quote-approval-to-teams.cjs` (HubSpot owner IDs); emails are read
 from HubSpot each time, and matched against the clicker's Teams sign-in email.
 
-The card shows why approval is needed (any discount or ramp; Ops only over 50% or over 5 months). Those thresholds are in `CONFIG`
-too and must match the Quote Approval Workflow.
+### Tiers per product (Dec 22, 2026)
+
+| Product | Auto-approved | Sales manager | Ops only |
+|---|---|---|---|
+| DNS Filtering | no discount, no ramp | none | any discount or ramp |
+| Password Manager | no discount, no ramp | 1-2 month ramp | any discount, or a ramp over 2 months |
+| Optimize365 | ramp up to 1 month | 1-30% discount, 2-5 month ramp | over 30%, or over 5 months |
+| AutoElevate | up to 10% and up to 2 months | 11-30%, 3-5 month ramp | over 30%, or over 5 months |
+| Everything else | no discount, no ramp | 1-50%, 1-5 month ramp | over 50%, or over 5 months |
+
+The highest tier on any line wins. Ramp months are the product's whole ramp (all stages together). The card's
+"Needs approval for" lists each reason, e.g. "4-month ramp on AutoElevate (sales manager)". The tiers are
+`approvalRules` in `CONFIG`; they must match `APPROVAL_RULES` in the Quote Builder's `shared/config.mjs` and the
+**Approval Level** line item property (0 auto, 1 sales manager, 2 Ops) that the Quote Approval Workflow branches on.
 
 ## Setup
 

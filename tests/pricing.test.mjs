@@ -135,17 +135,18 @@ test('3-month free ramp: RAMP lines, totals and approval', () => {
   assert.equal(q.totals.firstYear, 10631.25);
   assert.equal(q.totals.tcv, 14175);
   assert.equal(q.totals.contractMonths, 15);
-  // Dec 14 2026: any ramp (and any discount) needs approval; up to 5 months is the sales manager, over 5 is Ops only.
+  // Dec 22 2026, AutoElevate: up to 2 months / 10% pre-approved, 3–5 months / 11–30% sales manager, above that Ops only.
   assert.equal(q.approval.level, 'manager');
   assert.match(q.approval.approver, /Tina Harvey/);
+  assert.deepEqual(q.approval.reasons, ['3-month ramp on AutoElevate (sales manager)']); // the 10% discount is pre-approved
   const q4 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 4, mode: 'free' }, CATALOG);
-  assert.deepEqual(q4.approval.reasons, ['4-month ramp (up to 5 months: sales manager)']);
+  assert.deepEqual(q4.approval.reasons, ['4-month ramp on AutoElevate (sales manager)']);
   assert.equal(q4.approval.level, 'manager');
   const q5 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '17 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 5, mode: 'free' }, CATALOG);
-  assert.deepEqual(q5.approval.reasons, ['5-month ramp (up to 5 months: sales manager)']);
+  assert.deepEqual(q5.approval.reasons, ['5-month ramp on AutoElevate (sales manager)']);
   assert.equal(q5.approval.level, 'manager');
   const q6 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '18 Months' }), [ae({ discountPct: 0 })], { enabled: true, months: 6, mode: 'free' }, CATALOG);
-  assert.deepEqual(q6.approval.reasons, ['6-month ramp (over 5 months: Ops only)']);
+  assert.deepEqual(q6.approval.reasons, ['6-month ramp on AutoElevate (Ops only)']);
   assert.equal(q6.approval.level, 'ops');
   assert.equal(q6.approval.approver, 'Operations (Ops only)');
 });
@@ -155,28 +156,37 @@ test('percent ramp uses the ramp discount, not the plan discount', () => {
   const r = q.lines.find((l) => l.ramp && l.kind === 'base');
   assert.equal(r.discountPct, 50);
   assert.equal(r.net, 525);
-  assert.equal(q.approval.level, 'manager'); // 2 months and 10% discount: sales manager
+  assert.equal(q.approval.level, 'none'); // AutoElevate: a 2-month ramp and a 10% discount are both pre-approved
 });
 
-test('approval tiers (Dec 14 2026): none, sales manager up to 50% / 5 months, Ops only above', () => {
-  const lvl = (o) => P.buildQuote(MSP, [ae(Object.assign({ ramp: false }, o))], {}, CATALOG).approval;
-  assert.deepEqual([lvl({ discountPct: 0 }).required, lvl({ discountPct: 0 }).level], [false, 'none']);
-  assert.equal(lvl({ discountPct: 0.5 }).level, 'manager');
-  assert.equal(lvl({ discountPct: 1 }).level, 'manager');
-  assert.equal(lvl({ discountPct: 35 }).level, 'manager');
-  const at50 = lvl({ discountPct: 50 });
-  assert.equal(at50.level, 'manager');
-  assert.match(at50.reasons[0], /50% discount on AutoElevate \(up to 50%: sales manager\)/);
-  assert.match(at50.approver, /Tina Harvey/);
-  const over = lvl({ discountPct: 50.01 });
-  assert.equal(over.level, 'ops');
-  assert.match(over.reasons[0], /over 50%: Ops only/);
-  assert.equal(over.approver, 'Operations (Ops only)');
-  // The higher tier wins: a 10% discount with a 6-month ramp is Ops only.
+test('approval tiers per product (Dec 22 2026): pre-approved, sales manager, Ops only; the highest wins', () => {
+  const lvl = (family, discountPct, rampMonths = 0) => P.evaluateApproval({ items: [{ family, discountPct, rampMonths }], salesTeam: 'MSP' }).level;
+  // DNS Filtering: any discount or ramp is Ops only.
+  assert.deepEqual([lvl('dns', 0), lvl('dns', 1), lvl('dns', 0, 1)], ['none', 'ops', 'ops']);
+  // Password Manager: a 1–2 month ramp is the sales manager, longer is Ops; any discount is Ops, ramp or not.
+  assert.deepEqual([lvl('password', 0), lvl('password', 0, 1), lvl('password', 0, 2), lvl('password', 0, 3), lvl('password', 5), lvl('password', 5, 1)], ['none', 'manager', 'manager', 'ops', 'ops', 'ops']);
+  // Optimize365: a 1-month ramp is pre-approved, 2–5 months the sales manager; 1–30% the sales manager, over 30% Ops.
+  assert.deepEqual([lvl('optimize365', 0, 1), lvl('optimize365', 0, 2), lvl('optimize365', 0, 5), lvl('optimize365', 1), lvl('optimize365', 30), lvl('optimize365', 31)], ['none', 'manager', 'manager', 'manager', 'manager', 'ops']);
+  // AutoElevate: up to 2 months and up to 10% pre-approved; 3–5 months or 11–30% the sales manager; above that Ops.
+  assert.deepEqual([lvl('autoelevate', 10, 2), lvl('autoelevate', 11), lvl('autoelevate', 30, 5), lvl('autoelevate', 31), lvl('autoelevate', 0, 3), lvl('autoelevate', 0, 6)], ['none', 'manager', 'manager', 'ops', 'manager', 'ops']);
+  // Everything else (Timus, MSP Process, Blackpoint, ThreatMate, one-offs): any discount or ramp, Ops over 50% / 5 months.
+  for (const f of ['timus', 'mspprocess', 'blackpoint', 'threatmate', 'oneoff', null]) {
+    assert.deepEqual([lvl(f, 0), lvl(f, 1), lvl(f, 50, 5), lvl(f, 51), lvl(f, 0, 6)], ['none', 'manager', 'manager', 'ops', 'ops'], String(f));
+  }
+  // Whole percents, rounded like HubSpot's Approval Discount %: 10.4% on AutoElevate is pre-approved, 10.5% isn't.
+  assert.deepEqual([lvl('autoelevate', 10.4), lvl('autoelevate', 10.5)], ['none', 'manager']);
+  // Per product on the quote, and the highest wins: a pre-approved AutoElevate discount next to a DNS ramp is Ops only.
+  const mixed = P.evaluateApproval({ items: [{ family: 'autoelevate', label: 'AutoElevate', discountPct: 10 }, { family: 'dns', label: 'DNS Filtering', rampMonths: 2 }], salesTeam: 'MSP' });
+  assert.deepEqual([mixed.level, mixed.reasons, mixed.approver], ['ops', ['2-month ramp on DNS Filtering (Ops only)'], 'Operations (Ops only)']);
+  const mgr = P.evaluateApproval({ items: [{ family: 'optimize365', label: 'Optimize365', discountPct: 20 }], salesTeam: 'ENT' });
+  assert.deepEqual([mgr.level, mgr.approver, mgr.reasons], ['manager', 'Adam Friedman (ENT Sales Manager)', ['20% discount on Optimize365 (sales manager)']]);
+  // Through buildQuote: AutoElevate 35% is Ops only, 25% is the sales manager.
+  const q = (o) => P.buildQuote(MSP, [ae(Object.assign({ ramp: false }, o))], {}, CATALOG).approval;
+  assert.deepEqual([q({ discountPct: 0 }).required, q({ discountPct: 0 }).level], [false, 'none']);
+  assert.equal(q({ discountPct: 25 }).level, 'manager');
+  assert.equal(q({ discountPct: 35 }).level, 'ops');
+  // The older single-item form still works (defaults to the general limits).
   assert.equal(P.evaluateApproval({ maxDiscountPct: 10, rampMonths: 6, salesTeam: 'MSP' }).level, 'ops');
-  assert.equal(P.evaluateApproval({ maxDiscountPct: 60, rampMonths: 2, salesTeam: 'ENT' }).level, 'ops');
-  assert.equal(P.evaluateApproval({ maxDiscountPct: 40, rampMonths: 5, salesTeam: 'ENT' }).level, 'manager');
-  assert.equal(P.evaluateApproval({ maxDiscountPct: 20, rampMonths: 4, salesTeam: 'ENT' }).approver, 'Adam Friedman (ENT Sales Manager)');
 });
 
 test('legacy templates flag approvals as manual', () => {
@@ -791,20 +801,27 @@ test('each product has its own ramp: AutoElevate 2 months free, DNS 2 months at 
   assert.ok(q.lines.filter((l) => !l.ramp).every((l) => l.termMonths === 12));
 });
 
-test('products can ramp for different lengths; approval uses the longest; each RAMP line carries its own total', () => {
+test('products can ramp for different lengths; approval checks each product; each RAMP line carries its own total', () => {
   const s = Object.assign({}, MSP, { agreementLength: '16 Months' });
   const q = P.buildQuote(s, [ae({ rampStages: [{ months: 4, mode: 'free' }] }), dnsRow({ rampStages: [{ months: 2, mode: 'percent', percent: 50 }] })], { enabled: true }, CATALOG);
   assert.deepEqual(q.conflicts, []);
   assert.equal(q.ramp.months, 4);
-  assert.equal(q.approval.level, 'manager'); // 4-month AE ramp (10% discount): sales manager
+  assert.equal(q.approval.level, 'ops'); // the DNS ramp is Ops only; the 4-month AE ramp alone would be the sales manager
+  assert.deepEqual(q.approval.reasons, ['4-month ramp on AutoElevate (sales manager)', '2-month ramp on DNS Filtering (Ops only)']);
   const aePlan = q.lines.find((l) => !l.ramp && /AE/.test(l.sku));
   const dnsPlan = q.lines.find((l) => !l.ramp && /DNS/.test(l.sku));
   assert.deepEqual([aePlan.termMonths, aePlan.startMonth, dnsPlan.termMonths, dnsPlan.startMonth], [12, 5, 14, 3]);
   const props = (l) => P.lineItemProperties(l, { billing: 'monthly', sessionId: 's' });
   assert.equal(props(q.lines.find((l) => l.ramp && /AE/.test(l.sku))).approval_ramp_months, '4');
   assert.equal(props(q.lines.find((l) => l.ramp && /DNS/.test(l.sku))).approval_ramp_months, '2');
-  // DNS only: a 2-month ramp alone needs the sales manager (Dec 2026: any ramp needs approval).
-  assert.equal(P.buildQuote(s, [dnsRow({ rampStages: [{ months: 2, mode: 'free' }] })], { enabled: true }, CATALOG).approval.level, 'manager');
+  assert.equal(props(q.lines.find((l) => l.ramp && /AE/.test(l.sku))).qb_ramp_months, '4');
+  assert.equal(props(q.lines.find((l) => !l.ramp && /AE/.test(l.sku))).qb_ramp_months, '0');
+  // DNS only: any ramp is Ops only (Dec 22 2026).
+  assert.equal(P.buildQuote(s, [dnsRow({ rampStages: [{ months: 2, mode: 'free' }] })], { enabled: true }, CATALOG).approval.level, 'ops');
+  // A 2 + 1 month AutoElevate ramp is 3 months in total: the sales manager, not pre-approved.
+  const staged = P.buildQuote(s, [ae({ discountPct: 0, rampStages: [{ months: 2, mode: 'free' }, { months: 1, mode: 'percent', percent: 50 }] })], { enabled: true }, CATALOG);
+  assert.equal(staged.approval.level, 'manager');
+  assert.ok(staged.lines.filter((l) => l.ramp).every((l) => P.lineItemProperties(l, { billing: 'monthly', sessionId: 's' }).qb_ramp_months === '3'));
 });
 
 test('a product ramp that is too long is reported against that product', () => {
@@ -1090,8 +1107,8 @@ test('co-term: the rep can still discount it, and co-term discounts never need a
   assert.ok(q.lines.every((l) => P.lineItemProperties(l, { billing: 'monthly', sessionId: 's' }).approval_discount === '0'));
   // The new product on the same quote still counts.
   const both = P.buildQuote(Object.assign({}, MSP, { activeProducts: ['autoelevate'], dealFamily: 'dns' }), [Object.assign({ uid: 1 }, row, { discountPct: 45 }), dnsRow({ uid: 2, discountPct: 10, ramp: false })], {}, CATALOG);
-  assert.equal(both.approval.level, 'manager');
-  assert.match(both.approval.reasons[0], /10% discount on DNS Filtering/);
+  assert.equal(both.approval.level, 'ops'); // any DNS discount is Ops only (Dec 22 2026)
+  assert.match(both.approval.reasons[0], /10% discount on DNS Filtering \(Ops only\)/);
 });
 
 test('co-term: Password Manager rounds up to whole 2026 User Packs; DNS adds additional devices', () => {

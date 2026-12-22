@@ -27,11 +27,21 @@ const CONFIG = {
   },
   // Ops can approve any quote, including their own; they're the only approvers of Ops-only quotes.
   opsApprovers: [203165110, 2100374439, 16957424, 52200551], // Trevor Brown, Harry Lampert, Alex Munson, Anthony Bellini
-  // Approval policy (Dec 2026; keep in step with the Quote Approval Workflow and the Quote Builder's APPROVAL):
-  // any discount up to 50% or a ramp up to 5 months = sales manager or Ops; over 50% or over 5 months = Ops only.
-  // Ramp lines count as the ramp, not a discount; co-term lines never count.
-  opsDiscountAbove: 50, // percent
-  opsRampAboveMonths: 5, // total ramp length
+  // Approval policy per product (Dec 22 2026; keep in step with the HubSpot line item property "Approval Level"
+  // that the Quote Approval Workflow branches on, and the Quote Builder's APPROVAL_RULES). Discount (whole %) and
+  // ramp (total months): up to `auto` = pre-approved, up to `manager` = sales manager or Ops, above = Ops only.
+  // Ramp lines count as the ramp, not a discount; co-term lines never count. The highest result on the quote wins.
+  approvalRules: {
+    dns: { label: 'DNS Filtering', discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 0 } },
+    password: { label: 'Password Manager', discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 2 } },
+    optimize365: { label: 'Optimize365', discount: { auto: 0, manager: 30 }, ramp: { auto: 1, manager: 5 } },
+    autoelevate: { label: 'AutoElevate', discount: { auto: 10, manager: 30 }, ramp: { auto: 2, manager: 5 } },
+    default: { label: null, discount: { auto: 0, manager: 50 }, ramp: { auto: 0, manager: 5 } },
+  },
+  // When one of the Ops approvers requests approval themselves, the quote is approved straight away (no Teams card).
+  autoApproveForOps: true,
+  // Seconds to let the Quote Approval Workflow finish setting up its approval before auto-approving.
+  autoApproveDelaySeconds: 8,
   maxLinesOnCard: 25,
 };
 
@@ -43,7 +53,7 @@ const DEAL_PROPS = ['dealname', 'sales_team', 'agreement_length', 'payment_terms
 const LINE_PROPS = [
   'name', 'hs_sku', 'quantity', 'price', 'hs_discount_percentage', 'discount', 'amount', 'recurringbillingfrequency',
   'hs_recurring_billing_period', 'hs_term_in_months', 'hs_position_on_quote', 'ramp', 'approval_discount', 'approval_ramp_months',
-  'qb_line_type',
+  'qb_line_type', 'qb_family', 'qb_ramp_months',
 ];
 
 // ---------------------------------------------------------------------------
@@ -79,7 +89,7 @@ async function owner(hs, ownerId) {
   if (!ownerId) return null;
   try {
     const o = await hs(`/crm/owners/${CONFIG.apiVersion}/${encodeURIComponent(ownerId)}`);
-    return { id: String(o.id), name: [o.firstName, o.lastName].filter(Boolean).join(' ') || o.email || String(o.id), email: String(o.email || '').toLowerCase() };
+    return { id: String(o.id), userId: o.userId != null ? String(o.userId) : '', name: [o.firstName, o.lastName].filter(Boolean).join(' ') || o.email || String(o.id), email: String(o.email || '').toLowerCase() };
   } catch (err) {
     return null;
   }
@@ -130,34 +140,57 @@ function per(line) {
 }
 
 // Why the quote needs approval and at which tier, from the line items (same policy as the Quote Approval
-// Workflow): { level: 'none' | 'manager' | 'ops', reasons }.
+// Workflow): { level: 'none' | 'manager' | 'ops', reasons }. Each line is checked against its own product's limits
+// (qb_family, written by the Quote Builder; otherwise read from the name / SKU like the line item tables).
 // Discounts show and compare as whole percents, rounded to the nearest whole number the same way as the HubSpot
 // "Approval Discount %" calculation (round_nearest(..., 0)), so a discount worked back from a rounded line amount
 // (49.0001) reads and routes as 49%, and the Teams card and the HubSpot Quote Approval Workflow always agree.
 const wholePct = (v) => Math.max(0, Math.round(num(v)));
+const LEVELS = ['none', 'manager', 'ops'];
+
+function familyOf(line) {
+  const f = String(line.qb_family || '').trim();
+  if (f && f !== 'oneoff') return f;
+  const k = productKey(line);
+  return k === 'other' ? 'default' : k;
+}
+function tierOf(value, limits) {
+  if (!(value > 0) || value <= limits.auto) return 0;
+  return value <= limits.manager ? 1 : 2;
+}
+// A ramp line's whole ramp: qb_ramp_months (all stages, from the Quote Builder), else this stage's months.
+function rampMonthsOf(line) {
+  if (!isRamp(line)) return 0;
+  return num(line.qb_ramp_months) || num(line.approval_ramp_months) || termMonths(line) || 0;
+}
 
 function approvalNeeds(lines) {
-  const reasons = [];
-  let maxDiscount = 0;
-  let maxDiscountLine = null;
+  // Highest discount and longest ramp per product, then each against that product's limits.
+  const byFamily = new Map();
   for (const l of lines) {
-    if (isRamp(l) || isCoterm(l)) continue;
-    const d = wholePct(l.approval_discount != null && l.approval_discount !== '' ? l.approval_discount : l.hs_discount_percentage);
-    if (d > maxDiscount) {
-      maxDiscount = d;
-      maxDiscountLine = l;
+    if (isCoterm(l)) continue;
+    const fam = familyOf(l);
+    const e = byFamily.get(fam) || { discount: 0, discountLine: null, ramp: 0 };
+    if (isRamp(l)) e.ramp = Math.max(e.ramp, rampMonthsOf(l));
+    else {
+      const d = wholePct(l.approval_discount != null && l.approval_discount !== '' ? l.approval_discount : l.hs_discount_percentage);
+      if (d > e.discount) Object.assign(e, { discount: d, discountLine: l });
     }
+    byFamily.set(fam, e);
   }
-  const opsDiscount = maxDiscount > CONFIG.opsDiscountAbove;
-  if (maxDiscount > 0) reasons.push(`${maxDiscount}% discount on ${maxDiscountLine.name}${opsDiscount ? ` (over ${CONFIG.opsDiscountAbove}%: Ops only)` : ''}`);
-  let ramp = 0;
-  for (const l of lines) {
-    const r = num(l.approval_ramp_months) || (isRamp(l) ? termMonths(l) || 0 : 0);
-    if (r > ramp) ramp = r;
+  const reasons = [];
+  let top = 0;
+  const say = (t) => (t === 2 ? 'Ops only' : 'sales manager');
+  for (const [fam, e] of byFamily) {
+    const rules = CONFIG.approvalRules[fam] || CONFIG.approvalRules.default;
+    const dt = tierOf(e.discount, rules.discount);
+    const rt = tierOf(e.ramp, rules.ramp);
+    const product = rules.label || (e.discountLine && e.discountLine.name) || 'a product';
+    if (dt) reasons.push(`${e.discount}% discount on ${e.discountLine.name} (${say(dt)})`);
+    if (rt) reasons.push(`${e.ramp}-month ramp on ${product} (${say(rt)})`);
+    top = Math.max(top, dt, rt);
   }
-  const opsRamp = ramp > CONFIG.opsRampAboveMonths;
-  if (ramp > 0) reasons.push(`${ramp}-month ramp${opsRamp ? ` (over ${CONFIG.opsRampAboveMonths} months: Ops only)` : ''}`);
-  return { level: opsDiscount || opsRamp ? 'ops' : reasons.length ? 'manager' : 'none', reasons };
+  return { level: LEVELS[top], reasons };
 }
 const approvalReasons = (lines) => approvalNeeds(lines).reasons;
 
@@ -349,7 +382,7 @@ function buildPayload({ quote, deal, company, lines }, people) {
   const { level, reasons } = approvalNeeds(lines);
   const quoteUrl = quoteLink(quoteId, qp.hs_template_type);
   const salesTeam = dp.sales_team || '';
-  // Ops-only quotes (over 50% or a ramp over 5 months) skip the sales manager.
+  // Ops-only quotes skip the sales manager.
   const opsOnly = level === 'ops';
   const routed = opsOnly ? null : people.routed;
   const ops = (people.ops || []).filter((p) => p && p.email);
@@ -395,7 +428,7 @@ function buildPayload({ quote, deal, company, lines }, people) {
     allowedApprovers: [...new Set(allowed.map((p) => p.email))].filter((e) => e !== ownerBlocked),
     // The flow's "can't approve" note: "<name> can't approve or reject this quote. It needs ...".
     notApproverText: opsOnly
-      ? `can't approve or reject this quote. It needs Ops (${orList(opsNames)}) because it has a discount over ${CONFIG.opsDiscountAbove}% or a ramp over ${CONFIG.opsRampAboveMonths} months. Use the card below.`
+      ? `can't approve or reject this quote. It needs Ops (${orList(opsNames)}) because of its discount or ramp (see Needs approval for). Use the card below.`
       : `can't approve or reject this quote. It needs ${routed ? routed.name : 'its sales team approver'} or Ops, and a quote's owner can't approve it unless they're in Ops. Use the card below.`,
     allowedApproverNames: allowed.map((p) => p.name),
     ownerEmail: people.owner ? people.owner.email : '',
@@ -414,6 +447,43 @@ function buildPayload({ quote, deal, company, lines }, people) {
 // Header the flow can check before doing anything (planned: secret header on the HTTP trigger).
 const FLOW_KEY_HEADER = 'x-cfx-flow-key';
 
+// Who asked for approval: the user who last set Internal quote status to Pending approval (property history).
+async function approvalRequester(hs, quoteId) {
+  try {
+    const q = await hs(`${OBJ}/quotes/${encodeURIComponent(quoteId)}?propertiesWithHistory=hs_status`);
+    const hist = (q && q.propertiesWithHistory && q.propertiesWithHistory.hs_status) || [];
+    const entry = hist
+      .filter((h) => String(h.value) === 'PENDING_APPROVAL')
+      .sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
+    return entry && entry.updatedByUserId != null ? String(entry.updatedByUserId) : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+// An Ops approver asked for approval: approve the quote now, the same way the Teams Approved button does.
+// The requester comes from the status history; when HubSpot didn't record a user, the quote's owner is used (only
+// the owner or creator can request approval, and the Quote Builder makes whoever builds the quote its owner).
+async function autoApproveForOps(hs, quoteId, data, quoteOwner, ops, env) {
+  if (!CONFIG.autoApproveForOps) return null;
+  const requesterUserId = await approvalRequester(hs, quoteId);
+  const requester = requesterUserId
+    ? ops.find((p) => p.userId && p.userId === requesterUserId)
+    : quoteOwner && ops.find((p) => p.id === quoteOwner.id);
+  if (!requester) return null;
+  const wait = env.QUOTE_APPROVALS_AUTO_APPROVE_DELAY_SECONDS != null ? Number(env.QUOTE_APPROVALS_AUTO_APPROVE_DELAY_SECONDS) : CONFIG.autoApproveDelaySeconds;
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait * 1000));
+  // Still waiting for approval? (Someone may have recalled it in the meantime.)
+  const now = await hs(`${OBJ}/quotes/${encodeURIComponent(quoteId)}?properties=hs_status`);
+  if (!now || !now.properties || now.properties.hs_status !== 'PENDING_APPROVAL') return { requester, skipped: 'no longer pending approval' };
+  const stamp = new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+  await hs(`${OBJ}/quotes/${encodeURIComponent(quoteId)}`, {
+    method: 'PATCH',
+    body: { properties: { hs_status: 'APPROVED', hs_feedback: `Auto-approved: requested by ${requester.name} (Ops) on ${stamp}.` } },
+  });
+  return { requester, approved: true };
+}
+
 async function run(quoteId, env, fetchImpl) {
   if (!env.QUOTE_APPROVALS_HUBSPOT_TOKEN) throw new Error('Secret QUOTE_APPROVALS_HUBSPOT_TOKEN is not set on this custom code action.');
   if (!env.QUOTE_APPROVALS_FLOW_URL) throw new Error('Secret QUOTE_APPROVALS_FLOW_URL is not set on this custom code action.');
@@ -427,8 +497,15 @@ async function run(quoteId, env, fetchImpl) {
   ]);
   const payload = buildPayload(data, { owner: quoteOwner, routed, ops: ops.filter(Boolean) });
   payload.lineCount = data.lines.length;
+  // Dry runs never change the quote.
+  const dry = String(env.QUOTE_APPROVALS_FLOW_URL).trim().toLowerCase() === 'dry-run';
+  if (!dry) {
+    const auto = await autoApproveForOps(hs, quoteId, data, quoteOwner, ops.filter(Boolean), env);
+    if (auto && auto.approved) return Object.assign(payload, { autoApproved: true, autoApprovedBy: auto.requester.name });
+    if (auto && auto.skipped) return Object.assign(payload, { autoApproveSkipped: auto.skipped, autoApprovedBy: auto.requester.name });
+  }
   // Dry run: everything except sending to Teams (for testing before the flow exists).
-  if (String(env.QUOTE_APPROVALS_FLOW_URL).trim().toLowerCase() === 'dry-run') return Object.assign(payload, { dryRun: true });
+  if (dry) return Object.assign(payload, { dryRun: true });
   // The header is sent only when the secret exists (launch is token-in-Key-Vault only; the header check comes later).
   const headers = { 'Content-Type': 'application/json' };
   if (env.QUOTE_APPROVALS_FLOW_KEY) headers[FLOW_KEY_HEADER] = env.QUOTE_APPROVALS_FLOW_KEY;
@@ -454,7 +531,7 @@ exports.main = async (event, callback) => {
   if (payload.dryRun) console.log('Dry run: card built, not sent.', JSON.stringify({ quote: payload.quoteTitle, approvers: payload.allowedApproverNames, owner: payload.ownerName, reasons: payload.reasons, lines: payload.lineCount }));
   const result = {
     outputFields: {
-      posted: payload.dryRun ? 'dry-run' : 'yes',
+      posted: payload.dryRun ? 'dry-run' : payload.autoApproved ? `auto-approved (${payload.autoApprovedBy})` : payload.autoApproveSkipped ? `not posted: ${payload.autoApproveSkipped}` : 'yes',
       approver: payload.level === 'ops' ? 'Ops only' : payload.routedApprover ? payload.routedApprover.name : 'Ops',
       reasons: payload.reasons.join('; ') || 'none found',
       lines: payload.lineCount,
@@ -466,4 +543,4 @@ exports.main = async (event, callback) => {
 };
 
 // For the repo's tests only (HubSpot ignores these).
-exports._test = { CONFIG, productKey, isCoterm, lineSections, FLOW_KEY_HEADER, approverMention, mentionAll, approvalNeeds, STATUS, STATUS_COLOR, REASON_INPUT, approvalReasons, buildCard, buildNoteCard, buildPayload, run, termMonths, money };
+exports._test = { CONFIG, productKey, familyOf, approvalRequester, isCoterm, lineSections, FLOW_KEY_HEADER, approverMention, mentionAll, approvalNeeds, STATUS, STATUS_COLOR, REASON_INPUT, approvalReasons, buildCard, buildNoteCard, buildPayload, run, termMonths, money };

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Flex, Heading, NumberInput, Select, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Tag, Text, Tile } from '@hubspot/ui-extensions';
-import { APPROVAL, FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES } from '../lib/config.js';
+import { FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES } from '../lib/config.js';
 import { formatMoney, stageLabel } from '../lib/pricing.js';
 import { Row } from './Layout.jsx';
 
@@ -128,7 +128,7 @@ export function RampSection({ quote, onClear }) {
         <Flex justify="between" align="start" gap="small" wrap>
           <Flex direction="column" gap="extra-small">
             <Heading>Ramp & schedule</Heading>
-            <Text variant="microcopy">{`${length} · ramps need approval: up to ${APPROVAL.opsRampAboveMonths} months the sales manager, longer Ops only`}</Text>
+            <Text variant="microcopy">{`${length} · approval depends on each product's ramp and discount (the summary shows who approves)`}</Text>
           </Flex>
           <Button variant="secondary" size="sm" onClick={onClear}>
             Remove all ramps

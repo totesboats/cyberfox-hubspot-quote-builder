@@ -43,6 +43,7 @@ const LINE_ITEM_PROPS = [
   enumProp('qb_family', 'Quote Builder: product family', Object.keys(FAMILIES).map((k) => [k, FAMILIES[k].label])),
   { name: 'qb_source', label: 'Quote Builder: source', type: 'string', fieldType: 'text', groupName: 'quote_builder', description: 'Set to quote_builder on line items the Quote Builder card creates.' },
   { name: 'qb_session_id', label: 'Quote Builder: session', type: 'string', fieldType: 'text', groupName: 'quote_builder', description: 'Identifies the Quote Builder run that created this line item.' },
+  { name: 'qb_ramp_months', label: 'Quote Builder: ramp months (total)', type: 'number', fieldType: 'number', groupName: 'quote_builder', description: "On RAMP lines: the product's whole ramp (all stages). Read by the Approval Level property." },
 ];
 
 const QUOTE_PROPS = [

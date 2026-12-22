@@ -167,11 +167,17 @@ var require_config = __commonJS({
     var M2M_FAMILIES = ["autoelevate", "mspprocess"];
     var MAX_RAMP_MONTHS = 12;
     var MAX_RAMP_STAGES = 4;
+    var APPROVAL_RULES = {
+      dns: { discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 0 } },
+      // any discount or ramp: Ops
+      password: { discount: { auto: 0, manager: 0 }, ramp: { auto: 0, manager: 2 } },
+      // 1–2 month ramp: manager; any discount: Ops
+      optimize365: { discount: { auto: 0, manager: 30 }, ramp: { auto: 1, manager: 5 } },
+      autoelevate: { discount: { auto: 10, manager: 30 }, ramp: { auto: 2, manager: 5 } },
+      // Timus, MSP Process, Blackpoint, ThreatMate, one-offs not tied to a product, and any other line.
+      default: { discount: { auto: 0, manager: 50 }, ramp: { auto: 0, manager: 5 } }
+    };
     var APPROVAL = {
-      opsDiscountAbovePct: 50,
-      // a discount over this is Ops only; any discount above 0 needs at least the sales manager
-      opsRampAboveMonths: 5,
-      // a ramp over this (total of all stages) is Ops only; any ramp needs at least the sales manager
       opsApprover: "Operations (Ops only)",
       approversByTeam: {
         MSP: "Tina Harvey (MSP Sales Manager)",
@@ -411,7 +417,7 @@ var require_config = __commonJS({
     var RAMP_NAME_PREFIX = "RAMP ";
     var QUOTE_DEFAULTS2 = { language: "en", currency: "USD", expirationDays: 30, paymentEnabled: false };
     var CURRENCIES = ["USD", "CAD", "GBP", "EUR", "AUD"];
-    module2.exports = { HS_API_VERSION, HS_PATHS, FAMILIES, OPTIMIZE_RAMP, FAMILY_ORDER, OPTIMIZE_TDR, BAND_PRICING, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, SEGMENTS, BILLING, BILLING_ORDER, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, TIMUS_AGREEMENTS, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, PIPELINE_FAMILY, COMPANY_PRODUCT_STATUS, COTERM_COMMITS, COTERM_PAYMENT_TERMS, COTERM_EXCLUDED_DISTRIBUTORS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, COTERM_REMOVERS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, QUOTE_SESSION_PROPERTY: QUOTE_SESSION_PROPERTY2, QUOTE_STATE_PROPERTY: QUOTE_STATE_PROPERTY2, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, QUOTE_EDITABLE_STATUSES, SET_BILLING_DELAY_AFTER_RAMP, TEMPLATE_HINTS, TEMPLATE_HIDE, DEAL_PROPERTIES, PRINTED_DEAL_PROPERTIES, QUOTE_TOKEN_PROPERTIES, ENUM_PROPERTIES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, INVOICE_TERMS_DEFAULT, WRITE_CONTRACT_TERM, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, FALLBACK_OPTIONS, AE_FEATURE_TYPES, AE_FEATURE_TYPES_RETIRED, RAMP_NAME_PREFIX, QUOTE_DEFAULTS: QUOTE_DEFAULTS2, CURRENCIES };
+    module2.exports = { HS_API_VERSION, HS_PATHS, FAMILIES, OPTIMIZE_RAMP, FAMILY_ORDER, OPTIMIZE_TDR, BAND_PRICING, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, SEGMENTS, BILLING, BILLING_ORDER, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL_RULES, APPROVAL, TIMUS, TIMUS_AGREEMENTS, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, PIPELINE_FAMILY, COMPANY_PRODUCT_STATUS, COTERM_COMMITS, COTERM_PAYMENT_TERMS, COTERM_EXCLUDED_DISTRIBUTORS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, COTERM_REMOVERS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, QUOTE_SESSION_PROPERTY: QUOTE_SESSION_PROPERTY2, QUOTE_STATE_PROPERTY: QUOTE_STATE_PROPERTY2, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, QUOTE_EDITABLE_STATUSES, SET_BILLING_DELAY_AFTER_RAMP, TEMPLATE_HINTS, TEMPLATE_HIDE, DEAL_PROPERTIES, PRINTED_DEAL_PROPERTIES, QUOTE_TOKEN_PROPERTIES, ENUM_PROPERTIES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, INVOICE_TERMS_DEFAULT, WRITE_CONTRACT_TERM, PAYMENT_FREQUENCY_DEFAULT, PAYMENT_FREQUENCY_HIDDEN, FALLBACK_OPTIONS, AE_FEATURE_TYPES, AE_FEATURE_TYPES_RETIRED, RAMP_NAME_PREFIX, QUOTE_DEFAULTS: QUOTE_DEFAULTS2, CURRENCIES };
   }
 });
 
@@ -419,7 +425,7 @@ var require_config = __commonJS({
 var require_pricing = __commonJS({
   "functions-src/lib/pricing.js"(exports2, module2) {
     "use strict";
-    var { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS: QUOTE_DEFAULTS2, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require_config();
+    var { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, APPROVAL_RULES, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS: QUOTE_DEFAULTS2, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require_config();
     function toNum(v, fallback = 0) {
       const n = typeof v === "number" ? v : parseFloat(v);
       return Number.isFinite(n) ? n : fallback;
@@ -1414,6 +1420,7 @@ var require_pricing = __commonJS({
           maxDiscountFamily = r.family;
         }
       }
+      const approvalItems = rows.filter((r) => r.usable).map((r) => ({ family: r.family, label: r.label, discountPct: r.input.coterm ? 0 : r.priced.discountPct, rampMonths: r.rampMonths }));
       const totals = {
         mrr: round2(mrr),
         arr: round2(mrr * 12),
@@ -1426,9 +1433,7 @@ var require_pricing = __commonJS({
         maxDiscountFamily
       };
       const approval = evaluateApproval({
-        maxDiscountPct,
-        maxDiscountFamily,
-        rampMonths: longestRamp,
+        items: approvalItems,
         salesTeam: setup.salesTeam,
         templateType: setup.templateType
       });
@@ -1438,28 +1443,41 @@ var require_pricing = __commonJS({
       const ramp = { enabled: anyRamp, months: longestRamp };
       return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: catalog && catalog.oneOffs || [], currency: catalog && catalog.currency || QUOTE_DEFAULTS2.currency };
     }
-    function evaluateApproval({ maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
+    var LEVELS = ["none", "manager", "ops"];
+    function tierOf(value, limits) {
+      if (!(value > 0) || value <= limits.auto) return 0;
+      return value <= limits.manager ? 1 : 2;
+    }
+    function approvalRulesFor(family) {
+      return APPROVAL_RULES[family] || APPROVAL_RULES.default;
+    }
+    function evaluateApproval({ items, maxDiscountPct, maxDiscountFamily, rampMonths, salesTeam, templateType }) {
+      const list = items || [{ family: maxDiscountFamily || null, discountPct: maxDiscountPct || 0, rampMonths: rampMonths || 0 }];
       const reasons = [];
-      const opsDiscount = maxDiscountPct > APPROVAL.opsDiscountAbovePct;
-      const opsRamp = rampMonths > APPROVAL.opsRampAboveMonths;
-      if (maxDiscountPct > 0) {
-        const label = maxDiscountFamily && FAMILIES[maxDiscountFamily] ? FAMILIES[maxDiscountFamily].label : "a product";
-        reasons.push(`${maxDiscountPct}% discount on ${label} (${opsDiscount ? `over ${APPROVAL.opsDiscountAbovePct}%: Ops only` : `up to ${APPROVAL.opsDiscountAbovePct}%: sales manager`})`);
+      let top = 0;
+      for (const it of list) {
+        const rules = approvalRulesFor(it.family);
+        const label = it.label || (it.family && FAMILIES[it.family] ? FAMILIES[it.family].label : "a product");
+        const d = Math.max(0, Math.round(toNum(it.discountPct)));
+        const r = Math.max(0, Math.round(toNum(it.rampMonths)));
+        const dt = tierOf(d, rules.discount);
+        const rt = tierOf(r, rules.ramp);
+        const say = (t) => t === 2 ? "Ops only" : "sales manager";
+        if (dt) reasons.push(`${d}% discount on ${label} (${say(dt)})`);
+        if (rt) reasons.push(`${r}-month ramp on ${label} (${say(rt)})`);
+        top = Math.max(top, dt, rt);
       }
-      if (rampMonths > 0) {
-        reasons.push(`${rampMonths}-month ramp (${opsRamp ? `over ${APPROVAL.opsRampAboveMonths} months: Ops only` : `up to ${APPROVAL.opsRampAboveMonths} months: sales manager`})`);
-      }
-      const level = opsDiscount || opsRamp ? "ops" : reasons.length ? "manager" : "none";
+      const level = LEVELS[top];
       const approver = level === "ops" ? APPROVAL.opsApprover : APPROVAL.approversByTeam[salesTeam] || APPROVAL.fallbackApprover;
       const legacy = templateType && templateType !== "CPQ_QUOTE";
       return {
-        required: reasons.length > 0,
+        required: top > 0,
         level,
         // none | manager | ops
         reasons,
         approver,
         // Commerce Hub approval workflows only run on CPQ quotes.
-        manual: legacy && reasons.length > 0
+        manual: legacy && top > 0
       };
     }
     function lineItemProperties2(line, { billing, rampMonths, sessionId, currency }) {
@@ -1478,6 +1496,9 @@ var require_pricing = __commonJS({
         approval_discount: String(line.ramp || line.lineType === LINE_TYPES.coterm ? 0 : line.discountPct),
         // This product's total ramp length (all stages), so the approval rule sees a 2 + 2 ramp as 4 months.
         approval_ramp_months: String(line.ramp ? line.rampTotal || rampMonths || line.termMonths : 0),
+        // Writable copy of this product's total ramp (all stages) on each RAMP line: approval_ramp_months is a HubSpot
+        // calculated property (one stage's months), so the "Approval Level" property reads this one for multi-stage ramps.
+        qb_ramp_months: String(line.ramp ? line.rampTotal || rampMonths || line.termMonths : 0),
         [LINE_SOURCE_PROPERTY]: LINE_SOURCE_VALUE,
         [LINE_SESSION_PROPERTY]: sessionId
       };
@@ -1624,7 +1645,7 @@ var require_pricing = __commonJS({
       if (ramp.enabled && (Array.isArray(ramp.stages) ? ramp.stages.length : ramp.months)) checkStages(Array.isArray(ramp.stages) ? ramp.stages : [ramp], "ramp");
       return errors;
     }
-    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency: quoteCurrency2, normalizeProduct, oneOffFamily, catalogKey, indexCatalog: indexCatalog2, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily: pipelineFamily2, pipelineAllowsCoterm: pipelineAllowsCoterm2, isDowngradePipeline: isDowngradePipeline2, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows: cotermRows2, refreshCoterms: refreshCoterms2, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError: cotermRemovalError2, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote: buildQuote2, evaluateApproval, lineItemProperties: lineItemProperties2, dealWrites: dealWrites2, quoteEditability: quoteEditability2, quoteUrl: quoteUrl2, quoteLockState, openQuoteConflicts: openQuoteConflicts2, builderState: builderState2, parseBuilderState, autoQuoteName: autoQuoteName2, validateSubmission: validateSubmission2 };
+    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency: quoteCurrency2, normalizeProduct, oneOffFamily, catalogKey, indexCatalog: indexCatalog2, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily: pipelineFamily2, pipelineAllowsCoterm: pipelineAllowsCoterm2, isDowngradePipeline: isDowngradePipeline2, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows: cotermRows2, refreshCoterms: refreshCoterms2, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError: cotermRemovalError2, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote: buildQuote2, approvalRulesFor, evaluateApproval, lineItemProperties: lineItemProperties2, dealWrites: dealWrites2, quoteEditability: quoteEditability2, quoteUrl: quoteUrl2, quoteLockState, openQuoteConflicts: openQuoteConflicts2, builderState: builderState2, parseBuilderState, autoQuoteName: autoQuoteName2, validateSubmission: validateSubmission2 };
   }
 });
 
