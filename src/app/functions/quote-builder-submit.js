@@ -114,7 +114,7 @@ var require_config = __commonJS({
         editions: [{ value: "standard", label: "Standard" }]
       }
     };
-    var OPTIMIZE_RAMP = { family: "optimize365", planMonths: 12, maxMonths: 3 };
+    var OPTIMIZE_RAMP = { family: "optimize365", planMonths: 12, maxMonths: 5 };
     var FAMILY_ORDER = ["autoelevate", "password", "dns", "timus", "optimize365", "mspprocess", "blackpoint", "threatmate", "oneoff"];
     var OPTIMIZE_TDR = {
       edition: "tdr",

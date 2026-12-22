@@ -708,7 +708,7 @@ test('Open quote links: CPQ quotes open in the quote editor; legacy drafts in th
 });
 
 // ---------------------------------------------------------------------------
-// Optimize365 ramps: only 1–3 free months on top of 12, paid monthly (MSP and Enterprise)
+// Optimize365 ramps: only 1–5 free months on top of 12, paid monthly (MSP and Enterprise)
 const OPT_CATALOG = P.indexCatalog(RECORDS.concat([
   prod('Optimize365-100-User-Commit', 200, 'optimize365', 'standard', 'MSP', 'monthly', 100),
   prod('Optimize365-100-User-Annual-Commit', 2280, 'optimize365', 'standard', 'MSP', 'annual', 100),
@@ -716,15 +716,18 @@ const OPT_CATALOG = P.indexCatalog(RECORDS.concat([
 const opt = (over = {}) => Object.assign({ uid: 2, family: 'optimize365', edition: 'standard', quantity: 100, discountPct: 0, ramp: true }, over);
 const free = (months) => ({ enabled: true, stages: [{ months, mode: 'free' }] });
 
-test('Optimize365 ramp rule: 13 → 1 free month, 14 → 2, 15 → 3, everything else no ramp', () => {
+test('Optimize365 ramp rule: 13 → 1 free month, 14 → 2 … 17 → 5, everything else no ramp', () => {
   const rule = (agreementLength, extra = {}) => P.optimizeRampRule(Object.assign({}, MSP, { agreementLength }, extra));
   assert.deepEqual([rule('13 Months').allowed, rule('13 Months').months], [true, 1]);
   assert.deepEqual([rule('14 Months').allowed, rule('14 Months').months], [true, 2]);
-  for (const len of ['12 Months', '16 Months', '24 Months']) assert.equal(rule(len).allowed, false, len);
+  for (const len of ['12 Months', '18 Months', '24 Months']) assert.equal(rule(len).allowed, false, len);
   assert.deepEqual([rule('15 Months').allowed, rule('15 Months').months], [true, 3]);
   assert.deepEqual([rule('15 Months', { segment: 'ENT' }).allowed, rule('15 Months', { segment: 'ENT' }).months], [true, 3]);
-  assert.equal(rule('16 Months').allowed, false);
-  assert.match(rule('16 Months').reason, /13, 14 or 15-month agreement paid monthly \(1, 2 or 3 free months on top of 12\)/);
+  assert.deepEqual([rule('16 Months').allowed, rule('16 Months').months], [true, 4]);
+  assert.deepEqual([rule('17 Months').allowed, rule('17 Months').months], [true, 5]);
+  assert.deepEqual([rule('17 Months', { segment: 'ENT' }).allowed, rule('17 Months', { segment: 'ENT' }).months], [true, 5]);
+  assert.equal(rule('18 Months').allowed, false);
+  assert.match(rule('18 Months').reason, /13, 14, 15, 16 or 17-month agreement paid monthly \(1, 2, 3, 4 or 5 free months on top of 12\)/);
   assert.equal(rule('14 Months', { billing: 'annual' }).allowed, false); // annual SKUs, paid upfront
   assert.equal(rule('14 Months', { paymentFrequency: 'Annual Payments' }).allowed, false); // monthly SKUs paid annually upfront
   assert.match(rule('14 Months', { billing: 'annual' }).reason, /annually upfront/);
@@ -751,15 +754,25 @@ test('Optimize365 on a 15-month monthly agreement: 3 free months then the 12-mon
   assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '15 Months' }), [opt()], free(2), OPT_CATALOG).conflicts[0], /must be 3 free months/);
 });
 
-test('Optimize365 ramp is blocked past 15 months, on annual payment, and when the ramp has the wrong shape', () => {
+test('Optimize365 on a 17-month monthly agreement: 5 free months then the 12-month plan', () => {
+  const q = P.buildQuote(Object.assign({}, MSP, { agreementLength: '17 Months' }), [opt()], free(5), OPT_CATALOG);
+  assert.deepEqual(q.conflicts, []);
+  const rampLine = q.lines.find((l) => l.ramp);
+  assert.deepEqual([rampLine.termMonths, rampLine.discountPct], [5, 100]);
+  assert.equal(q.lines.find((l) => !l.ramp).termMonths, 12);
+  assert.equal(q.approval.level, 'manager'); // a 5-month ramp is still the sales manager's call
+  assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [opt()], free(3), OPT_CATALOG).conflicts[0], /must be 4 free months/);
+});
+
+test('Optimize365 ramp is blocked past 17 months, on annual payment, and when the ramp has the wrong shape', () => {
   const build = (setup, ramp) => P.buildQuote(Object.assign({}, MSP, setup), [opt()], ramp, OPT_CATALOG).conflicts;
-  assert.match(build({ agreementLength: '16 Months' }, free(4))[0], /Optimize365 can only ramp on a 13, 14 or 15-month/);
+  assert.match(build({ agreementLength: '18 Months' }, free(6))[0], /Optimize365 can only ramp on a 13, 14, 15, 16 or 17-month/);
   assert.match(build({ agreementLength: '14 Months', paymentFrequency: 'Annual Payments' }, free(2))[0], /annually upfront/);
   assert.match(build({ agreementLength: '14 Months' }, free(1))[0], /must be 2 free months/); // ramp shorter than the extra months
   assert.match(build({ agreementLength: '14 Months' }, { enabled: true, stages: [{ months: 2, mode: 'percent', percent: 50 }] })[0], /100% off/);
   assert.match(build({ agreementLength: '14 Months' }, { enabled: true, stages: [{ months: 1, mode: 'free' }, { months: 1, mode: 'percent', percent: 50 }] })[0], /one stage/);
   // Optimize without its Ramp box ticked is fine at any length; AutoElevate can still ramp longer.
-  const q = P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [opt({ ramp: false }), ae()], free(4), OPT_CATALOG);
+  const q = P.buildQuote(Object.assign({}, MSP, { agreementLength: '18 Months' }), [opt({ ramp: false }), ae()], free(6), OPT_CATALOG);
   assert.deepEqual(q.conflicts, []);
   assert.equal(q.lines.filter((l) => l.ramp).length, 2); // AE lines only
 });
@@ -865,7 +878,7 @@ test('one-off SKUs: annual products bill annually; unsupported or missing produc
 test('one-off SKUs ramp like other products, and an Optimize365 one-off follows the Optimize ramp rule', () => {
   const free2 = { ramp: true, rampStages: [{ months: 2, mode: 'free' }] };
   assert.deepEqual(P.buildQuote(Object.assign({}, MSP, { agreementLength: '14 Months' }), [one('7002', free2)], {}, ONE_OFF_CATALOG).conflicts, []);
-  assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [one('7002', { ramp: true, rampStages: [{ months: 4, mode: 'free' }] })], {}, ONE_OFF_CATALOG).conflicts[0], /Optimize365 can only ramp/);
+  assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '18 Months' }), [one('7002', { ramp: true, rampStages: [{ months: 6, mode: 'free' }] })], {}, ONE_OFF_CATALOG).conflicts[0], /Optimize365 can only ramp/);
   const ae4 = P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [one('7001', { ramp: true, rampStages: [{ months: 4, mode: 'free' }] })], {}, ONE_OFF_CATALOG);
   assert.deepEqual(ae4.conflicts, []);
   assert.deepEqual(ae4.lines.map((l) => [l.ramp, l.termMonths, l.discountPct]), [[true, 4, 100], [false, 12, 0]]);
@@ -932,7 +945,7 @@ test('MSP Optimize365 ramp (Optimize rule) covers the TDR line too; per tenant i
     ['Optimize365 25 Tenant Plan Additional Tenants', 2, 100],
     ['Optimize TDR', 2, 100],
   ]);
-  assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '16 Months' }), [o365({ ramp: true, rampStages: [{ months: 4, mode: 'free' }] })], {}, O365_CATALOG).conflicts[0], /Optimize365 can only ramp/);
+  assert.match(P.buildQuote(Object.assign({}, MSP, { agreementLength: '18 Months' }), [o365({ ramp: true, rampStages: [{ months: 6, mode: 'free' }] })], {}, O365_CATALOG).conflicts[0], /Optimize365 can only ramp/);
   const ENT = Object.assign({}, MSP, { segment: 'ENT' });
   assert.match(P.buildQuote(ENT, [o365()], {}, O365_CATALOG).blocking[0].error, /per tenant is MSP only/);
   const ent = P.buildQuote(ENT, [o365({ edition: 'standard', quantity: 120 })], {}, O365_CATALOG);

@@ -109,10 +109,10 @@ export const FAMILIES = {
   },
 };
 
-// Optimize365 ramps (MSP and Enterprise): free months added on top of a 12-month plan, so only a 13-, 14- or
-// 15-month agreement can ramp (1, 2 or 3 free months, 100% off), and only when paid monthly. Annual (paid
-// upfront) and month-to-month Optimize quotes never ramp. 3 months allowed from Nov 2026 (was 2).
-export const OPTIMIZE_RAMP = { family: 'optimize365', planMonths: 12, maxMonths: 3 };
+// Optimize365 ramps (MSP and Enterprise): free months added on top of a 12-month plan, so only a 13- to 17-month
+// agreement can ramp (1 to 5 free months, 100% off), and only when paid monthly. Annual (paid upfront) and
+// month-to-month Optimize quotes never ramp. Up to 5 months from Dec 2026 (3 from Nov 2026, 2 before).
+export const OPTIMIZE_RAMP = { family: 'optimize365', planMonths: 12, maxMonths: 5 };
 
 // Products reps can add (in this order). CyberFOX Bundles are being retired (SKUs off Jan 1), so they
 // can't be added to new quotes; saved quotes that already include a bundle still load and edit.

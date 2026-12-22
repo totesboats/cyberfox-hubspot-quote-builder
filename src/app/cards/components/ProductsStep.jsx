@@ -309,7 +309,7 @@ function ProductTile({ row, quote, canRemoveCoterms, onUpdate, onRemove, onStage
         {/* Ramp and the line items, out of the way until needed. */}
         <Accordion title={detailsTitle} size="sm" defaultOpen={!!input.ramp}>
           <Flex direction="column" gap="medium">
-            {/* Optimize365 can only ramp 1–3 free months on a 13/14/15-month monthly agreement; otherwise the box
+            {/* Optimize365 can only ramp 1–5 free months on a 13- to 17-month monthly agreement; otherwise the box
                 is locked (still untickable if it was ticked before Setup changed). */}
             {!input.coterm && (
               <Checkbox
