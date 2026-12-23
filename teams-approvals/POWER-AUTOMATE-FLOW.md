@@ -231,6 +231,23 @@ the card no longer sits open in the channel.
 - The watcher runs for up to 30 days (5,000 checks), the same as the card.
 - The rep isn't messaged for approvals in HubSpot: HubSpot sends its own notification there.
 
+## Deleted quotes, Dec 23 2026
+
+A quote deleted in HubSpot answers 404. Before this change the watcher's **Check quote status** failed on every
+check, so the card never closed, and a click failed at **Get quote status** (Kinetix - Optimize, Dec 23).
+- **Watch HubSpot**: **Handled in HubSpot** now runs after **Check quote status** succeeds *or* fails. A 404 counts
+  as status `DELETED` and closes the card with "This quote was deleted in HubSpot, so this card was closed."
+  Any other failed read counts as still pending and is checked again in 5 minutes.
+- **After a click**: **Quote readable** (new) wraps **Still pending**. A 404 goes to the "no longer pending" path
+  with "This quote no longer exists in HubSpot (it was deleted), so this card was closed and nothing was changed."
+  Any other failed read shows "Could not read this quote from HubSpot (code)..." and the card is posted again.
+- Imported over the live flow with **Update** on Dec 23 (from make.powerapps.com/.../flows/import, since the
+  Power Automate import page is an iframe). The import switched the flow **Off**; it was turned back on straight
+  away. After any future import, check the flow is **On**.
+- A card left open by an older run can be closed with the instant flow **Close stale quote approval card
+  (one-off)** (Trevor's flows): edit its Message ID (the number in the card's Teams link) and card text, then Run.
+  Cancel the stuck run first (Run history -> select the run -> Cancel flow run).
+
 ## Approval tiers, Dec 2026
 
 The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow

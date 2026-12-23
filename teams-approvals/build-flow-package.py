@@ -193,10 +193,14 @@ reject_actions = {
     },
 }
 
+# A quote deleted in HubSpot answers 404 (Dec 2026): treated as status DELETED so the card closes instead of failing.
+CLICK_CODE = "outputs('Get_quote_status')?['statusCode']"
+CLICK_STATUS = ("if(equals(" + CLICK_CODE + ", 404), 'DELETED', body('Get_quote_status')?['properties']?['hs_status'])")
+
 still_pending = {
     "type": "If",
-    "expression": {"and": [{"equals": ["@body('Get_quote_status')?['properties']?['hs_status']", "PENDING_APPROVAL"]}]},
-    "runAfter": {"Get_quote_status": ["Succeeded"]},
+    "expression": {"and": [{"equals": ["@" + CLICK_STATUS, "PENDING_APPROVAL"]}]},
+    "runAfter": {},
     "actions": {
         "Is_reject": {
             "type": "If",
@@ -209,8 +213,9 @@ still_pending = {
     "else": {
         "actions": {
             "Card_already_handled": update_card(
-                "doneCardJson", "concat('No longer pending approval in HubSpot (status: ', "
-                "body('Get_quote_status')?['properties']?['hs_status'], '), so nothing was changed.')", "Warning",
+                "doneCardJson", "if(equals(" + CLICK_STATUS + ", 'DELETED'), 'This quote no longer exists in HubSpot "
+                "(it was deleted), so this card was closed and nothing was changed.', concat('No longer pending approval "
+                "in HubSpot (status: ', " + CLICK_STATUS + ", '), so nothing was changed.'))", "Warning",
                 {}),
             "Set_done_already": set_done({"Card_already_handled": ["Succeeded", "Failed"]}),
         }
@@ -223,7 +228,22 @@ can_approve = {
     "runAfter": {"Reject_reason": ["Succeeded"]},
     "actions": {
         "Get_quote_status": http("GET", QUOTE_URI + "?properties=hs_status", {}),
-        "Still_pending": still_pending,
+        # Read OK, or 404 (deleted): decide on the status. Any other failure: say so; the loop posts the card again.
+        "Quote_readable": {
+            "type": "If",
+            "expression": {"or": [
+                {"equals": ["@actions('Get_quote_status')?['status']", "Succeeded"]},
+                {"equals": ["@" + CLICK_CODE, 404]},
+            ]},
+            "runAfter": {"Get_quote_status": ["Succeeded", "Failed", "TimedOut"]},
+            "actions": {"Still_pending": still_pending},
+            "else": {"actions": {
+                "Card_read_failed": update_card(
+                    "noteCardJson", "concat('Could not read this quote from HubSpot (', string(coalesce(" + CLICK_CODE
+                    + ", 'no response')), '), so nothing was changed. Use the card below to try again, or open it in HubSpot.')",
+                    "Attention", {}),
+            }},
+        },
     },
     "else": {
         "actions": {
@@ -283,12 +303,16 @@ loop_actions = {
 # (which also stops the wait for a click). The wait action doesn't give the card's message ID until someone clicks,
 # hence the channel lookup. If the card can't be found, the watcher stops and a later click gets the usual
 # "No longer pending approval" card.
-HS_STATUS = "body('Check_quote_status')?['properties']?['hs_status']"
+# 404 = the quote was deleted in HubSpot (Dec 2026): close the card. Any other failed read counts as still pending
+# (no change) and is checked again next time.
+HS_STATUS = ("if(equals(outputs('Check_quote_status')?['statusCode'], 404), 'DELETED', "
+             "coalesce(body('Check_quote_status')?['properties']?['hs_status'], 'PENDING_APPROVAL'))")
 WATCH_STATUS = (
+    "if(equals(" + HS_STATUS + ", 'DELETED'), 'This quote was deleted in HubSpot, so this card was closed.', "
     "if(equals(" + HS_STATUS + ", 'REJECTED'), 'Changes requested in HubSpot, so this card was closed.', "
     "if(or(equals(" + HS_STATUS + ", 'APPROVED'), equals(" + HS_STATUS + ", 'APPROVAL_NOT_NEEDED')), "
     "'✅ Approved in HubSpot, so this card was closed.', "
-    "concat('No longer pending approval (now ', " + HS_STATUS + ", ' in HubSpot), so this card was closed.')))"
+    "concat('No longer pending approval (now ', " + HS_STATUS + ", ' in HubSpot), so this card was closed.'))))"
 )
 WATCH_COLOR = ("if(or(equals(" + HS_STATUS + ", 'APPROVED'), equals(" + HS_STATUS + ", 'APPROVAL_NOT_NEEDED')), "
                "'Good', 'Warning')")
@@ -304,7 +328,7 @@ watch_actions = {
             {"equals": ["@variables('busy')", False]},
             {"not": {"equals": ["@" + HS_STATUS, "PENDING_APPROVAL"]}},
         ]},
-        "runAfter": {"Check_quote_status": ["Succeeded"]},
+        "runAfter": {"Check_quote_status": ["Succeeded", "Failed", "TimedOut"]},
         "actions": {
             "Get_channel_messages": {
                 "type": "OpenApiConnection",
