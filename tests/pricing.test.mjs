@@ -45,8 +45,8 @@ test('catalog indexes tiers and Timus SKUs with no issues', () => {
   assert.ok(CATALOG.tiers['autoelevate|standard|MSP|monthly'][1000].additional);
   assert.equal(CATALOG.timus.minimum.sku, 'Timus SASE - Monthly Minimum');
   assert.equal(CATALOG.timus.satgat[1000].sku, 'Timus SASE - SATGAT III');
-  assert.equal(CATALOG.timus.enc.MSP[250].base.sku, 'Timus-ENC-250-Endpoint-Commit');
-  assert.equal(CATALOG.timus.enc.MSP[250].additional.sku, 'Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+');
+  assert.equal(CATALOG.timus.enc.MSP.monthly[250].base.sku, 'Timus-ENC-250-Endpoint-Commit');
+  assert.equal(CATALOG.timus.enc.MSP.monthly[250].additional.sku, 'Timus-ENC-250-Endpoint-Commit-Additional-Endpoints+');
   assert.equal(CATALOG.timus.enc.ENT, undefined);
 });
 
@@ -544,6 +544,33 @@ test('Timus Endpoint Network Control: plan at or below the count + additional en
     ['Timus-ENC-250-Endpoint-Commit-Monthly-E', 1, 1400],
     ['Timus-ENC-250-Endpoint-Commit-Monthly-Additional-Devices-E+', 50, 5.6],
   ]);
+  // Enterprise annual ENC SKUs (Dec 2026): a quote billed yearly uses them, monthly quotes keep the monthly plans.
+  const withAnnual = P.indexCatalog(RECORDS.concat([
+    prod('Timus-ENC-250-Endpoint-Commit-Monthly-E', 1400, 'timus', 'advanced', 'ENT', 'monthly', 250),
+    prod('Timus-ENC-250-Endpoint-Commit-Monthly-Additional-Devices-E+', 5.6, 'timus', 'advanced', 'ENT', 'monthly', 250, 'additional'),
+    prod('Timus-ENC-250-Endpoint-Commit-Annual-E', 16800, 'timus', 'advanced', 'ENT', 'annual', 250),
+    prod('Timus-ENC-250-Endpoint-Commit-Annual-Additional-Devices-E+', 67.2, 'timus', 'advanced', 'ENT', 'annual', 250, 'additional'),
+  ]));
+  assert.deepEqual(withAnnual.issues, []);
+  const entYearly = Object.assign({}, ENT, { billing: 'annual' });
+  const yr = P.priceProduct(enc(), entYearly, withAnnual);
+  assert.equal(yr.error, '');
+  assert.equal(yr.timus.annual, true);
+  assert.deepEqual(yr.lines.map((l) => [l.sku, l.quantity, l.unitPrice, l.annual]), [
+    ['Timus-ENC-250-Endpoint-Commit-Annual-E', 1, 16800, true],
+    ['Timus-ENC-250-Endpoint-Commit-Annual-Additional-Devices-E+', 50, 67.2, true],
+  ]);
+  assert.match(yr.timus.encTiers[0].label, /\/yr/);
+  assert.notEqual(yr.hintLevel, 'warning');
+  assert.deepEqual(P.priceProduct(enc(), ENT, withAnnual).lines.map((l) => [l.sku, l.annual]), [
+    ['Timus-ENC-250-Endpoint-Commit-Monthly-E', false],
+    ['Timus-ENC-250-Endpoint-Commit-Monthly-Additional-Devices-E+', false],
+  ]);
+  // MSP has no annual ENC SKUs: billed yearly it stays monthly, with a warning.
+  const mspYr = P.priceProduct(enc(), Object.assign({}, MSP, { billing: 'annual' }), withAnnual);
+  assert.ok(mspYr.lines.every((l) => !l.annual));
+  assert.match(mspYr.hint, /MSP Endpoint Network Control bills monthly/);
+  assert.equal(mspYr.hintLevel, 'warning');
   // ENC leaves the Timus rate and minimum deal fields alone.
   const { w } = W({}, [enc({ uid: 4 })], {});
   for (const f of ['timus_price_per_user', 'timus_price_per_gateway', 'new_minimum_commitment_amount']) assert.ok(!(f in w.properties), f);
@@ -562,7 +589,7 @@ test('Timus 2027: active SASE Endpoint Plan SKUs replace Monthly Minimum + SATGA
   ]));
   assert.deepEqual(SASE.issues, []);
   // SASE SKUs don't leak into the ENC plans.
-  assert.deepEqual(Object.keys(SASE.timus.enc.MSP), ['100', '250', '500']);
+  assert.deepEqual(Object.keys(SASE.timus.enc.MSP.monthly), ['100', '250', '500']);
   assert.deepEqual(P.timusAgreements(SASE, 'MSP').map((a) => a.value), ['sase']);
   // Without SASE SKUs (today) nothing changes.
   assert.deepEqual(P.timusAgreements(CATALOG, 'MSP').map((a) => a.value), ['standard', 'satgat', 'enc']);
@@ -599,6 +626,22 @@ test('Timus 2027: active SASE Endpoint Plan SKUs replace Monthly Minimum + SATGA
   const yearly = P.priceProduct(row(), Object.assign({}, ENT, { billing: 'annual' }), SASE);
   assert.deepEqual(yearly.lines.map((l) => [l.sku, l.annual]), [['Timus-SASE-100-Endpoint-Commit-Annual-E', true], ['Timus-SASE-100-Endpoint-Commit-Annual-Additional-Devices-E+', true]]);
   assert.equal(yearly.timus.encAvailable, false); // no ENT ENC SKUs in this fixture
+  // With Enterprise annual ENC SKUs, the add-on on a yearly SASE plan bills yearly too.
+  const SASE_ENC = P.indexCatalog(RECORDS.concat([
+    prod('Timus-SASE-100-Endpoint-Commit-Annual-E', 16380, 'timus', 'advanced', 'ENT', 'annual', 100),
+    prod('Timus-SASE-100-Endpoint-Commit-Annual-Additional-Devices-E+', 163.8, 'timus', 'advanced', 'ENT', 'annual', 100, 'additional'),
+    prod('Timus-ENC-100-Endpoint-Commit-Monthly-E', 700, 'timus', 'advanced', 'ENT', 'monthly', 100),
+    prod('Timus-ENC-100-Endpoint-Commit-Annual-E', 8400, 'timus', 'advanced', 'ENT', 'annual', 100),
+    prod('Timus-ENC-100-Endpoint-Commit-Annual-Additional-Devices-E+', 84, 'timus', 'advanced', 'ENT', 'annual', 100, 'additional'),
+  ]));
+  assert.deepEqual(SASE_ENC.issues, []);
+  const yrAdd = P.priceProduct(row({ encAddon: true }), Object.assign({}, ENT, { billing: 'annual' }), SASE_ENC);
+  assert.equal(yrAdd.error, '');
+  assert.deepEqual(yrAdd.lines.slice(2).map((l) => [l.sku, l.quantity, l.annual]), [
+    ['Timus-ENC-100-Endpoint-Commit-Annual-E', 1, true],
+    ['Timus-ENC-100-Endpoint-Commit-Annual-Additional-Devices-E+', 20, true],
+  ]);
+  assert.doesNotMatch(yrAdd.hint, /ENC bills/);
   assert.deepEqual(P.priceProduct(row(), ENT, SASE).lines.map((l) => l.sku), ['Timus-SASE-100-Endpoint-Commit-Monthly-E', 'Timus-SASE-100-Endpoint-Commit-Monthly-Additional-Devices-E+']);
   const mspYearly = P.priceProduct(row(), Object.assign({}, MSP, { billing: 'annual' }), SASE);
   assert.ok(mspYearly.lines.every((l) => !l.annual));

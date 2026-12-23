@@ -87,7 +87,7 @@ function catalogKey(family, edition, segment, billing) {
   return [family, edition, segment, billing].join('|');
 }
 
-// Builds { tiers: { key: { tier: { base, additional } } }, timus: { minimum, satgat, enc: { segment: tiers }, sase: { segment: { billing: tiers } } }, oneOffs, issues }
+// Builds { tiers: { key: { tier: { base, additional } } }, timus: { minimum, satgat, enc: { segment: { billing: tiers } }, sase: { segment: { billing: tiers } } }, oneOffs, issues }
 // `currency` is the deal's currency: every product is priced from its hs_price_<currency>. A product with no
 // price in that currency is kept but marked missingPrice, so quoting it is a blocking error (never USD instead).
 function indexCatalog(records, currency) {
@@ -120,12 +120,15 @@ function indexCatalog(records, currency) {
         if (byBill[p.tier][slot]) issues.push(`Two Timus SASE ${slot} SKUs for ${p.segment} ${billing} ${p.tier}: ${byBill[p.tier][slot].sku} and ${p.sku}`);
         else byBill[p.tier][slot] = p;
       } else if ((p.component === 'base' || p.component === 'additional') && p.tier && p.segment) {
-        // Endpoint Network Control plans + Additional Endpoints, per segment.
+        // Endpoint Network Control plans + Additional Endpoints, per segment and billing (Enterprise has monthly and
+        // annual, Dec 2026).
         const slot = p.component;
+        const billing = p.billing === 'annual' ? 'annual' : 'monthly';
         const bySeg = (timus.enc[p.segment] = timus.enc[p.segment] || {});
-        bySeg[p.tier] = bySeg[p.tier] || {};
-        if (bySeg[p.tier][slot]) issues.push(`Two Timus ENC ${slot} SKUs for ${p.segment} ${p.tier}: ${bySeg[p.tier][slot].sku} and ${p.sku}`);
-        else bySeg[p.tier][slot] = p;
+        const byBill = (bySeg[billing] = bySeg[billing] || {});
+        byBill[p.tier] = byBill[p.tier] || {};
+        if (byBill[p.tier][slot]) issues.push(`Two Timus ENC ${slot} SKUs for ${p.segment} ${billing} ${p.tier}: ${byBill[p.tier][slot].sku} and ${p.sku}`);
+        else byBill[p.tier][slot] = p;
       }
       continue;
     }
@@ -707,9 +710,19 @@ function saseFor(catalog, segment) {
   const bySeg = catalog && catalog.timus && catalog.timus.sase && catalog.timus.sase[segment];
   return bySeg && Object.keys(bySeg).some((b) => Object.keys(bySeg[b] || {}).length) ? bySeg : null;
 }
+// ENC SKUs for a segment: { monthly: tiers, annual: tiers } or null.
 function encFor(catalog, segment) {
-  const tiers = catalog && catalog.timus && catalog.timus.enc && catalog.timus.enc[segment];
-  return tiers && Object.keys(tiers).length ? tiers : null;
+  const bySeg = catalog && catalog.timus && catalog.timus.enc && catalog.timus.enc[segment];
+  return bySeg && Object.keys(bySeg).some((b) => Object.keys(bySeg[b] || {}).length) ? bySeg : null;
+}
+// Which ENC SKUs a quote uses: the annual ones when the quote is billed yearly and the segment has them, else monthly
+// (falling back to annual only when a segment has nothing else). { tiers, annual } or null.
+function encPick(catalog, segment, billing) {
+  const enc = encFor(catalog, segment);
+  if (!enc) return null;
+  const has = (b) => !!(enc[b] && Object.keys(enc[b]).length);
+  const annual = billing === 'annual' ? has('annual') : !has('monthly');
+  return { tiers: enc[annual ? 'annual' : 'monthly'], annual };
 }
 
 // The Timus agreements a deal can use. With active SASE Endpoint Plan SKUs for the segment (2027) that's the SASE plan
@@ -764,13 +777,16 @@ function priceTimusEnc(input, setup, catalog, result) {
   const units = TIMUS.enc;
   const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
   result.quantity = endpoints;
-  result.timus = { agreement: 'enc', endpoints, encTiers: [], agreements: timusAgreements(catalog, setup.segment) };
+  const pick = encPick(catalog, setup.segment, setup.billing);
+  const annual = !!(pick && pick.annual);
+  result.annual = annual;
+  result.timus = { agreement: 'enc', endpoints, encTiers: [], annual, agreements: timusAgreements(catalog, setup.segment) };
   const plan = priceEndpointPlan({
     units,
-    tiers: encFor(catalog, setup.segment),
+    tiers: pick && pick.tiers,
     endpoints,
     requestedTier: input.encTier,
-    annual: false,
+    annual,
     discountPct: result.discountPct,
     currency: catalog.currency || 'USD',
     missingLabel: encFor(catalog, setup.segment) ? `No ${units.label} plan SKUs are tagged for ${setup.segment}.` : `${units.label} isn't available for ${setup.segment} yet (no ${setup.segment} ENC SKUs in HubSpot). Pick another agreement.`,
@@ -784,22 +800,27 @@ function priceTimusEnc(input, setup, catalog, result) {
   result.lines.push(...plan.lines);
   result.hint = plan.hint;
   if (plan.warn) result.hintLevel = 'warning';
-  if (setup.billing !== 'monthly') {
-    result.hint = `Timus SASE bills monthly, whatever billing is set for the quote. ${result.hint}`;
+  if (setup.billing === 'annual' && !annual) {
+    result.hint = `${setup.segment} ${units.label} bills monthly (no annual ENC SKUs), whatever billing is set for the quote. ${result.hint}`;
+    result.hintLevel = 'warning';
+  } else if (setup.billing === 'm2m') {
+    result.hint = `${units.label} is a term commit, so it bills on the ${annual ? 'annual' : 'monthly'} commit SKUs. ${result.hint}`;
     result.hintLevel = 'warning';
   }
   return result;
 }
 
 // 2027 Timus: a SASE Endpoint Plan (required) + optional Endpoint Network Control add-on. Enterprise quotes billed
-// yearly use the annual SASE SKUs; MSP has monthly SKUs only. ENC has monthly SKUs only, so it bills monthly.
+// yearly use the annual SASE SKUs (and the annual ENC SKUs when the segment has them); MSP has monthly SKUs only.
 function priceTimusSase(input, setup, catalog, result) {
   const units = TIMUS.sase;
   const sase = saseFor(catalog, setup.segment);
   const wantsAnnual = setup.billing === 'annual';
   const annual = wantsAnnual && !!(sase.annual && Object.keys(sase.annual).length);
   const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
-  const encTiers = encFor(catalog, setup.segment);
+  const encSel = encPick(catalog, setup.segment, annual ? 'annual' : 'monthly');
+  const encTiers = encSel && encSel.tiers;
+  const encAnnual = !!(encSel && encSel.annual);
   const encAddon = !!input.encAddon && !!encTiers;
   const encEndpoints = input.encEndpoints === '' || input.encEndpoints == null ? endpoints : Math.max(0, Math.round(toNum(input.encEndpoints)));
   result.quantity = endpoints;
@@ -834,7 +855,7 @@ function priceTimusSase(input, setup, catalog, result) {
       tiers: encTiers,
       endpoints: encEndpoints,
       requestedTier: input.encTier,
-      annual: false,
+      annual: encAnnual,
       discountPct: result.discountPct,
       currency,
       missingLabel: `No ${TIMUS.enc.label} plan SKUs are tagged for ${setup.segment}.`,
@@ -852,8 +873,8 @@ function priceTimusSase(input, setup, catalog, result) {
       hints.push(`ENC covers more ${units.unit} (${formatInt(encEndpoints)}) than the SASE plan (${formatInt(endpoints)}).`);
       warn = true;
     }
-    if (setup.billing !== 'monthly') {
-      hints.push('ENC bills monthly (no annual ENC SKUs).');
+    if (encAnnual !== annual) {
+      hints.push(encAnnual ? 'ENC bills yearly (no monthly ENC SKUs).' : 'ENC bills monthly (no annual ENC SKUs).');
       warn = true;
     }
   }

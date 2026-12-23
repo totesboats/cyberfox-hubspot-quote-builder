@@ -519,10 +519,12 @@ var require_pricing = __commonJS({
             else byBill[p.tier][slot2] = p;
           } else if ((p.component === "base" || p.component === "additional") && p.tier && p.segment) {
             const slot2 = p.component;
+            const billing = p.billing === "annual" ? "annual" : "monthly";
             const bySeg = timus.enc[p.segment] = timus.enc[p.segment] || {};
-            bySeg[p.tier] = bySeg[p.tier] || {};
-            if (bySeg[p.tier][slot2]) issues.push(`Two Timus ENC ${slot2} SKUs for ${p.segment} ${p.tier}: ${bySeg[p.tier][slot2].sku} and ${p.sku}`);
-            else bySeg[p.tier][slot2] = p;
+            const byBill = bySeg[billing] = bySeg[billing] || {};
+            byBill[p.tier] = byBill[p.tier] || {};
+            if (byBill[p.tier][slot2]) issues.push(`Two Timus ENC ${slot2} SKUs for ${p.segment} ${billing} ${p.tier}: ${byBill[p.tier][slot2].sku} and ${p.sku}`);
+            else byBill[p.tier][slot2] = p;
           }
           continue;
         }
@@ -980,8 +982,15 @@ var require_pricing = __commonJS({
       return bySeg && Object.keys(bySeg).some((b) => Object.keys(bySeg[b] || {}).length) ? bySeg : null;
     }
     function encFor(catalog, segment) {
-      const tiers = catalog && catalog.timus && catalog.timus.enc && catalog.timus.enc[segment];
-      return tiers && Object.keys(tiers).length ? tiers : null;
+      const bySeg = catalog && catalog.timus && catalog.timus.enc && catalog.timus.enc[segment];
+      return bySeg && Object.keys(bySeg).some((b) => Object.keys(bySeg[b] || {}).length) ? bySeg : null;
+    }
+    function encPick(catalog, segment, billing) {
+      const enc = encFor(catalog, segment);
+      if (!enc) return null;
+      const has = (b) => !!(enc[b] && Object.keys(enc[b]).length);
+      const annual = billing === "annual" ? has("annual") : !has("monthly");
+      return { tiers: enc[annual ? "annual" : "monthly"], annual };
     }
     function timusAgreements(catalog, segment) {
       if (saseFor(catalog, segment)) return TIMUS_AGREEMENTS.filter((a) => a.value === "sase");
@@ -1029,13 +1038,16 @@ var require_pricing = __commonJS({
       const units = TIMUS.enc;
       const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
       result.quantity = endpoints;
-      result.timus = { agreement: "enc", endpoints, encTiers: [], agreements: timusAgreements(catalog, setup.segment) };
+      const pick = encPick(catalog, setup.segment, setup.billing);
+      const annual = !!(pick && pick.annual);
+      result.annual = annual;
+      result.timus = { agreement: "enc", endpoints, encTiers: [], annual, agreements: timusAgreements(catalog, setup.segment) };
       const plan = priceEndpointPlan({
         units,
-        tiers: encFor(catalog, setup.segment),
+        tiers: pick && pick.tiers,
         endpoints,
         requestedTier: input.encTier,
-        annual: false,
+        annual,
         discountPct: result.discountPct,
         currency: catalog.currency || "USD",
         missingLabel: encFor(catalog, setup.segment) ? `No ${units.label} plan SKUs are tagged for ${setup.segment}.` : `${units.label} isn't available for ${setup.segment} yet (no ${setup.segment} ENC SKUs in HubSpot). Pick another agreement.`
@@ -1049,8 +1061,11 @@ var require_pricing = __commonJS({
       result.lines.push(...plan.lines);
       result.hint = plan.hint;
       if (plan.warn) result.hintLevel = "warning";
-      if (setup.billing !== "monthly") {
-        result.hint = `Timus SASE bills monthly, whatever billing is set for the quote. ${result.hint}`;
+      if (setup.billing === "annual" && !annual) {
+        result.hint = `${setup.segment} ${units.label} bills monthly (no annual ENC SKUs), whatever billing is set for the quote. ${result.hint}`;
+        result.hintLevel = "warning";
+      } else if (setup.billing === "m2m") {
+        result.hint = `${units.label} is a term commit, so it bills on the ${annual ? "annual" : "monthly"} commit SKUs. ${result.hint}`;
         result.hintLevel = "warning";
       }
       return result;
@@ -1061,7 +1076,9 @@ var require_pricing = __commonJS({
       const wantsAnnual = setup.billing === "annual";
       const annual = wantsAnnual && !!(sase.annual && Object.keys(sase.annual).length);
       const endpoints = Math.max(0, Math.round(toNum(input.endpoints)));
-      const encTiers = encFor(catalog, setup.segment);
+      const encSel = encPick(catalog, setup.segment, annual ? "annual" : "monthly");
+      const encTiers = encSel && encSel.tiers;
+      const encAnnual = !!(encSel && encSel.annual);
       const encAddon = !!input.encAddon && !!encTiers;
       const encEndpoints = input.encEndpoints === "" || input.encEndpoints == null ? endpoints : Math.max(0, Math.round(toNum(input.encEndpoints)));
       result.quantity = endpoints;
@@ -1096,7 +1113,7 @@ var require_pricing = __commonJS({
           tiers: encTiers,
           endpoints: encEndpoints,
           requestedTier: input.encTier,
-          annual: false,
+          annual: encAnnual,
           discountPct: result.discountPct,
           currency,
           missingLabel: `No ${TIMUS.enc.label} plan SKUs are tagged for ${setup.segment}.`
@@ -1114,8 +1131,8 @@ var require_pricing = __commonJS({
           hints.push(`ENC covers more ${units.unit} (${formatInt(encEndpoints)}) than the SASE plan (${formatInt(endpoints)}).`);
           warn = true;
         }
-        if (setup.billing !== "monthly") {
-          hints.push("ENC bills monthly (no annual ENC SKUs).");
+        if (encAnnual !== annual) {
+          hints.push(encAnnual ? "ENC bills yearly (no monthly ENC SKUs)." : "ENC bills monthly (no annual ENC SKUs).");
           warn = true;
         }
       }

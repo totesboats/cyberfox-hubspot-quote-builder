@@ -210,7 +210,7 @@ function TimusFields({ input, priced, onUpdate }) {
       )}
       {enc && encTiers.length > 0 && (
         <Select
-          label="Plan"
+          label={t.annual ? 'Plan (billed yearly)' : 'Plan'}
           name={`enc-${input.uid}`}
           options={encTiers.map((o) => ({ label: o.label, value: o.value }))}
           value={String(priced.chosenTier || '')}
