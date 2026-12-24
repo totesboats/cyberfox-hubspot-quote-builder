@@ -248,6 +248,20 @@ check, so the card never closed, and a click failed at **Get quote status** (Kin
   (one-off)** (Trevor's flows): edit its Message ID (the number in the card's Teams link) and card text, then Run.
   Cancel the stuck run first (Run history -> select the run -> Cancel flow run).
 
+## Unanswered cards, Dec 24 2026
+
+A Nov 19 run (QuoteBuilder test quote 46077630353, approved in HubSpot on Dec 22) still had its card waiting when it
+hit Power Automate's ~30-day wait limit at 7:41 AM on Dec 24. The loop then posted the card again on every pass, each
+copy timed out at once, and the channel got 8 copies in 26 seconds. That run predated the HubSpot watcher, so it never
+saw the approval. The 8 copies were replaced with a "Duplicate card removed" note by the instant flow
+**Close duplicate approval cards (one-off)**.
+- **Post card and wait** now times out after **28 days** (`CARD_TIMEOUT_DAYS`), before the run limit.
+- **Card expired** (new, runs only when the wait fails or times out): finds the open card in the channel, closes it
+  with "No response in Teams for 28 days, so this card was closed...", then sets **done** and **stopWatch** so the
+  loop and the watcher both stop. It never posts the card again.
+- **Finished** now also runs when **Until handled** fails or times out, so the run ends straight away.
+- Imported with **Update** on Dec 24 (it switched the flow Off again; turned back on at once).
+
 ## Approval tiers, Dec 2026
 
 The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow

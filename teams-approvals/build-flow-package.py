@@ -258,6 +258,9 @@ can_approve = {
     },
 }
 
+CARD_TIMEOUT_DAYS = 28
+CARD_TIMEOUT = "P%dD" % CARD_TIMEOUT_DAYS
+
 loop_actions = {
     # busy = a click is being handled, so the HubSpot watcher (below) leaves the card alone.
     "Set_not_busy": set_var("busy", False, {}),
@@ -275,8 +278,50 @@ loop_actions = {
             },
             "authentication": AUTH,
         },
+        # Time out before the 30-day run/loop limit. Without this, a card nobody answered hit the limit, every later
+        # loop pass re-posted it and timed out at once, and the channel got up to 9 copies (Nov 19 run, Dec 24 2026).
+        "limit": {"timeout": CARD_TIMEOUT},
         "runAfter": {"Set_not_busy": ["Succeeded"]},
     },
+    # No click within CARD_TIMEOUT (or the wait failed): close the card and end the run instead of posting it again.
+    "Card_expired": {
+        "type": "Scope",
+        "runAfter": {"Post_card_and_wait": ["Failed", "TimedOut"]},
+        "actions": {
+            "Get_messages_expired": {
+                "type": "OpenApiConnection",
+                "inputs": {
+                    "host": dict(TEAMS_HOST, operationId="GetMessagesFromChannel"),
+                    "parameters": {"groupId": TEAM_ID, "channelId": CHANNEL_ID},
+                    "authentication": AUTH,
+                },
+                "runAfter": {},
+            },
+            "Find_expired_card": {
+                "type": "Query",
+                "inputs": {
+                    "from": "@body('Get_messages_expired')?['value']",
+                    "where": "@and(contains(string(item()), triggerBody()?['quoteId']), contains(string(item()), 'Action.Submit'))",
+                },
+                "runAfter": {"Get_messages_expired": ["Succeeded"]},
+            },
+            "Expired_card_found": {
+                "type": "If",
+                "expression": {"and": [{"greater": ["@length(body('Find_expired_card'))", 0]}]},
+                "runAfter": {"Find_expired_card": ["Succeeded"]},
+                "actions": {
+                    "Close_expired_card": update_card(
+                        "doneCardJson", "'No response in Teams for " + str(CARD_TIMEOUT_DAYS) + " days, so this card was "
+                        "closed. If the quote still needs approval, approve it in HubSpot or request approval again.'",
+                        "Warning", {}, message_id="@first(body('Find_expired_card'))?['id']"),
+                },
+                "else": {"actions": {}},
+            },
+        },
+    },
+    # Not "Skipped": Card_expired is skipped whenever someone clicked, and that must not end the loop.
+    "Set_done_expired": set_done({"Card_expired": ["Succeeded", "Failed", "TimedOut"]}),
+    "Stop_watch_expired": set_var("stopWatch", True, {"Set_done_expired": ["Succeeded"]}),
     "Set_busy": set_var("busy", True, {"Post_card_and_wait": ["Succeeded"]}),
     "Responder_email": {
         "type": "Compose",
@@ -441,7 +486,8 @@ definition = {
             "else": {"actions": {}},
         },
         # Handled in Teams: end the run now rather than waiting out the watcher's 5-minute pause.
-        "Finished": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"}, "runAfter": {"Until_handled": ["Succeeded"]}},
+        "Finished": {"type": "Terminate", "inputs": {"runStatus": "Succeeded"},
+                     "runAfter": {"Until_handled": ["Succeeded", "Failed", "TimedOut"]}},
     }),
     "outputs": {},
 }
