@@ -362,6 +362,13 @@ WATCH_STATUS = (
 WATCH_COLOR = ("if(or(equals(" + HS_STATUS + ", 'APPROVED'), equals(" + HS_STATUS + ", 'APPROVAL_NOT_NEEDED')), "
                "'Good', 'Warning')")
 WATCH_MINUTES = 5
+# Power Automate kills any run at 30 days. A card posted again late in a run (not an approver, reject without a
+# reason, HubSpot read failed) has its own 28-day wait, so the run could die first and leave a card whose buttons do
+# nothing (Kinetix, CMIT LA, Dec 2026). At this age the watcher closes the open card and ends the run, however many
+# times the card was posted.
+MAX_RUN_DAYS = 27
+RUN_TOO_OLD_TEXT = ("'This approval request was open for " + str(MAX_RUN_DAYS) + " days, so this card was closed. "
+                    "If the quote still needs approval, approve it in HubSpot or request approval again.'")
 
 watch_actions = {
     "Wait_5_minutes": {"type": "Wait", "inputs": {"interval": {"count": WATCH_MINUTES, "unit": "Minute"}}, "runAfter": {}},
@@ -407,6 +414,51 @@ watch_actions = {
                 "else": {"actions": {"Stop_watching_not_found": set_var("stopWatch", True, {})}},
             },
             "Stop_watching_lookup_failed": set_var("stopWatch", True, {"Get_channel_messages": ["Failed", "TimedOut"]}),
+        },
+        "else": {"actions": {}},
+    },
+    # Day MAX_RUN_DAYS: close whatever card is open and end the run (closedHere makes Closed_in_HubSpot terminate it).
+    "Run_too_old": {
+        "type": "If",
+        "expression": {"and": [
+            {"equals": ["@variables('done')", False]},
+            {"equals": ["@variables('busy')", False]},
+            {"equals": ["@variables('stopWatch')", False]},
+            {"greater": ["@ticks(utcNow())", "@ticks(addDays(variables('startedAt'), " + str(MAX_RUN_DAYS) + "))"]},
+        ]},
+        "runAfter": {"Handled_in_HubSpot": ["Succeeded", "Failed", "TimedOut"]},
+        "actions": {
+            "Get_messages_old": {
+                "type": "OpenApiConnection",
+                "inputs": {
+                    "host": dict(TEAMS_HOST, operationId="GetMessagesFromChannel"),
+                    "parameters": {"groupId": TEAM_ID, "channelId": CHANNEL_ID},
+                    "authentication": AUTH,
+                },
+                "runAfter": {},
+            },
+            "Find_old_card": {
+                "type": "Query",
+                "inputs": {
+                    "from": "@body('Get_messages_old')?['value']",
+                    "where": "@and(contains(string(item()), triggerBody()?['quoteId']), contains(string(item()), 'Action.Submit'))",
+                },
+                "runAfter": {"Get_messages_old": ["Succeeded"]},
+            },
+            "Old_card_found": {
+                "type": "If",
+                "expression": {"and": [{"greater": ["@length(body('Find_old_card'))", 0]}]},
+                "runAfter": {"Find_old_card": ["Succeeded"]},
+                "actions": {
+                    "Close_old_card": update_card("doneCardJson", RUN_TOO_OLD_TEXT, "Warning", {},
+                                                  message_id="@first(body('Find_old_card'))?['id']"),
+                },
+                "else": {"actions": {}},
+            },
+            # End the run whether or not the card was found or closed: it would be killed at 30 days anyway.
+            "Set_closed_old": set_var("closedHere", True, {"Old_card_found": ["Succeeded", "Failed", "TimedOut", "Skipped"],
+                                                           "Get_messages_old": ["Succeeded", "Failed", "TimedOut"]}),
+            "Stop_watching_old": set_var("stopWatch", True, {"Set_closed_old": ["Succeeded"]}),
         },
         "else": {"actions": {}},
     },
@@ -462,20 +514,26 @@ definition = {
         "Init_busy": init_var("busy", {"Init_done": ["Succeeded"]}),
         "Init_stop_watch": init_var("stopWatch", {"Init_busy": ["Succeeded"]}),
         "Init_closed_here": init_var("closedHere", {"Init_stop_watch": ["Succeeded"]}),
+        # When the run started, for the watcher's day-MAX_RUN_DAYS close.
+        "Init_started_at": {
+            "type": "InitializeVariable",
+            "inputs": {"variables": [{"name": "startedAt", "type": "string", "value": "@utcNow()"}]},
+            "runAfter": {"Init_closed_here": ["Succeeded"]},
+        },
         # Two branches side by side: the Teams card (wait for a click) and the HubSpot watcher.
         "Until_handled": {
             "type": "Until",
             "expression": "@equals(variables('done'), true)",
             "limit": {"count": 10, "timeout": "P30D"},
             "actions": loop_actions,
-            "runAfter": {"Init_closed_here": ["Succeeded"]},
+            "runAfter": {"Init_started_at": ["Succeeded"]},
         },
         "Watch_HubSpot": {
             "type": "Until",
             "expression": "@or(equals(variables('done'), true), equals(variables('stopWatch'), true))",
             "limit": {"count": 5000, "timeout": "P30D"},
             "actions": watch_actions,
-            "runAfter": {"Init_closed_here": ["Succeeded"]},
+            "runAfter": {"Init_started_at": ["Succeeded"]},
         },
         # The watcher closed the card: end the run, which also stops the wait for a click.
         "Closed_in_HubSpot": {

@@ -274,6 +274,17 @@ posted 54 repeat cards. All six quotes were already approved or accepted.
   17 older cards whose runs had ended or been cancelled now say "Closed - no longer active" with no buttons.
 - Runs started after Dec 24 close their own card at 28 days and never repost, so this should not happen again.
 
+Two more safeguards, also Dec 28:
+- **Day-27 close.** The card is posted again on purpose after a non-approver click, a reject with no reason, or a
+  failed HubSpot read. If that happens late in a run, that card's 28-day wait can outlast Power Automate's 30-day run
+  limit, and the run gets killed with the card still open. Now the HubSpot watcher (every 5 minutes) checks the run's
+  age. At 27 days (`MAX_RUN_DAYS`, measured from `startedAt`) it closes the open card ("This approval request was open
+  for 27 days...") and ends the run. Imported with **Update** on Dec 28 and turned back on at once; no quotes changed
+  while it was off.
+- **Weekly check.** A Claude scheduled task, "Weekly stale quote approval card check", runs Mondays at 1:23 PM ET.
+  It reads the channel (read-only) and reports any card older than 28 days that still has buttons, and any quote
+  posted 3+ times in 24 hours. Close anything it finds with "Close duplicate approval cards (one-off)".
+
 ## Approval tiers, Dec 2026
 
 The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow
