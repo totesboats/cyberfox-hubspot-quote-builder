@@ -262,6 +262,18 @@ saw the approval. The 8 copies were replaced with a "Duplicate card removed" not
 - **Finished** now also runs when **Until handled** fails or times out, so the run ends straight away.
 - Imported with **Update** on Dec 24 (it switched the flow Off again; turned back on at once).
 
+## Old-run cleanup, Dec 28 2026
+
+Runs started before the Dec 24 import keep the old definition, so their cards could still repeat when the
+~30-day wait ran out. On Dec 25, six November runs (Results Technology, Sincere ICT, AJD Tech, JEM, CDK, ITopia)
+posted 54 repeat cards. All six quotes were already approved or accepted.
+- Cancelled every run still on the old definition (7 runs: Nov 30 Advanced Business Methods, Dec 18 CMIT LA,
+  Dec 21-22 Manna, Anchor Point, Bennett Porter and two FOMO Timus). None of their quotes was waiting for approval
+  (accepted, draft or deleted). If one of the drafts is submitted again, a new run posts a fresh card.
+- Ran the one-off flow "Close duplicate approval cards (one-off)": the 54 repeats now say "Duplicate card removed";
+  17 older cards whose runs had ended or been cancelled now say "Closed - no longer active" with no buttons.
+- Runs started after Dec 24 close their own card at 28 days and never repost, so this should not happen again.
+
 ## Approval tiers, Dec 2026
 
 The rules live in the HubSpot code step, which sends `allowedApprovers`, `level` and `notApproverText`; the flow
