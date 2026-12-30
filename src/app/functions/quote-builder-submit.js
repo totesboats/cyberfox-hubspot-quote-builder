@@ -252,8 +252,12 @@ var require_config = __commonJS({
       },
       password: {
         quantity: "pb_user_commit",
-        edition: "pack",
-        // 2026 User Packs: round up to whole packs
+        // Pack plan or commit plan, from PM Current Plan (Dec 2026): a company whose plan names a pack ("pb - 500 user
+        // pack", "pm - 100 user pack") co-terms on the 2026 User Packs (rounded up to whole packs), even after the packs
+        // are switched off for new quotes on Jan 1 2027; every other company co-terms on User Commit (PB6).
+        plan: "pb_current_plan",
+        packPlanPattern: /pack/i,
+        planEditions: { pack: "pack", other: "commit" },
         paymentTerms: "pb_payment_terms",
         currentDiscount: "pb_current_discount__percentage____number_based",
         initialDiscount: "pb_initial_discount____property_"
@@ -301,6 +305,7 @@ var require_config = __commonJS({
       ae_agent_commit: "AE Agent Commit",
       ae_sku_type: "AE Feature Type",
       pb_user_commit: "PM User Commit",
+      pb_current_plan: "PM Current Plan",
       dns_device_commit: "DNS Device Commit",
       timus_committed_mrr: "Timus Committed MRR",
       timus_user_commit: "Timus User Commit",
@@ -480,7 +485,9 @@ var require_pricing = __commonJS({
         tier: tierRaw != null && tierRaw !== "" ? toNum(tierRaw, null) : null,
         component: p.qb_component || "base",
         folder: (p.hs_folder || "").replace(/ \(auto_generated.*$/, "").trim(),
-        frequency: p.recurringbillingfrequency || ""
+        frequency: p.recurringbillingfrequency || "",
+        // Inactive products are only loaded for co-terms (the retired 2026 Password Manager User Packs).
+        inactive: String(p.hs_status || "").toLowerCase() === "inactive"
       };
     }
     function oneOffFamily(p) {
@@ -497,8 +504,13 @@ var require_pricing = __commonJS({
       const timus = { minimum: null, satgat: {}, enc: {}, sase: {} };
       const oneOffs = [];
       const issues = [];
+      const editionLive = {};
       for (const record of records || []) {
         const p = normalizeProduct(record);
+        if (p.family && p.folder !== ONE_OFF_FOLDER) {
+          const ek = `${p.family}|${p.edition}`;
+          editionLive[ek] = editionLive[ek] || !p.inactive;
+        }
         p.currency = cur;
         p.missingPrice = p.prices[cur] == null;
         p.price = p.missingPrice ? 0 : p.prices[cur];
@@ -547,7 +559,8 @@ var require_pricing = __commonJS({
         }
       }
       oneOffs.sort((a, b) => a.name.localeCompare(b.name));
-      return { tiers, timus, oneOffs, issues, currency: cur };
+      const retiredEditions = Object.keys(editionLive).filter((k) => !editionLive[k]);
+      return { tiers, timus, oneOffs, issues, currency: cur, retiredEditions };
     }
     function normalizeTemplates(records) {
       const typeMap = { cpq_template: "CPQ_QUOTE", customizable_quote_template: "CUSTOMIZABLE_QUOTE_TEMPLATE" };
@@ -582,6 +595,13 @@ var require_pricing = __commonJS({
     function editionsFor(familyKey, segment) {
       const fam = FAMILIES[familyKey] || {};
       return (fam.editions || []).filter((e) => !e.segments || e.segments.includes(segment));
+    }
+    function isRetiredEdition(familyKey, edition, catalogOrList) {
+      const list = Array.isArray(catalogOrList) ? catalogOrList : catalogOrList && catalogOrList.retiredEditions || [];
+      return list.includes(`${familyKey}|${edition}`);
+    }
+    function sellableEditions(familyKey, segment, catalogOrList) {
+      return editionsFor(familyKey, segment).filter((e) => !isRetiredEdition(familyKey, e.value, catalogOrList));
     }
     function tdrTier(users) {
       const n = Math.max(0, Math.round(toNum(users)));
@@ -663,6 +683,11 @@ var require_pricing = __commonJS({
       const editionDef = family.editions.find((e) => e.value === edition);
       if (editionDef && editionDef.segments && !editionDef.segments.includes(setup.segment)) {
         result.error = `${family.label} ${editionDef.label.toLowerCase()} is ${editionDef.segments.join("/")} only. Change ${(family.pickerLabel || "edition").toLowerCase()} to ${family.editions[0].label}.`;
+        return result;
+      }
+      if (!input.coterm && isRetiredEdition(input.family, edition, catalog)) {
+        const next = sellableEditions(input.family, setup.segment, catalog)[0];
+        result.error = `${family.label} ${editionDef ? editionDef.label : edition} can't be sold on new quotes any more (co-terms only).${next ? ` Change ${(family.pickerLabel || "edition").toLowerCase()} to ${next.label}.` : ""}`;
         return result;
       }
       const key = catalogKey(input.family, edition, setup.segment, setup.billing);
@@ -889,7 +914,7 @@ var require_pricing = __commonJS({
     }
     function cotermCompanyProperties() {
       const names = [];
-      for (const src of Object.values(COTERM_COMMITS)) for (const [k, v] of Object.entries(src)) if (k !== "edition" && !names.includes(v)) names.push(v);
+      for (const src of Object.values(COTERM_COMMITS)) for (const [k, v] of Object.entries(src)) if (k !== "edition" && typeof v === "string" && !names.includes(v)) names.push(v);
       for (const rule of Object.values(COTERM_EXCLUDED_DISTRIBUTORS)) if (!names.includes(rule.property)) names.push(rule.property);
       return names;
     }
@@ -923,6 +948,13 @@ var require_pricing = __commonJS({
           row.tdrUsers = 0;
           row.cotermCounts = { users, tenants };
           row.cotermNote = perTenant ? `${label(src.tenants)} ${formatInt(tenants)}${users ? ` (${label(src.quantity)} ${formatInt(users)} not used)` : ""}` : `${label(src.quantity)} ${shown(src.quantity)}`;
+        } else if (src.plan) {
+          const plan = String(c[src.plan] || "").trim();
+          const onPack = src.packPlanPattern.test(plan);
+          row.edition = onPack ? src.planEditions.pack : src.planEditions.other;
+          row.quantity = count(src.quantity);
+          const edLabel = (FAMILIES[family].editions.find((e) => e.value === row.edition) || {}).label || row.edition;
+          row.cotermNote = `${label(src.quantity)} ${shown(src.quantity)} \xB7 ${label(src.plan)} ${plan || "blank"} \u2192 ${edLabel}`;
         } else {
           if (src.edition) row.edition = src.edition;
           row.quantity = count(src.quantity);
@@ -1459,7 +1491,7 @@ var require_pricing = __commonJS({
       const aeFeature = resolveAeFeature(rows);
       if (aeFeature && aeFeature.conflict) conflicts.push(aeFeature.conflict);
       const ramp = { enabled: anyRamp, months: longestRamp };
-      return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: catalog && catalog.oneOffs || [], currency: catalog && catalog.currency || QUOTE_DEFAULTS2.currency };
+      return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: catalog && catalog.oneOffs || [], retiredEditions: catalog && catalog.retiredEditions || [], currency: catalog && catalog.currency || QUOTE_DEFAULTS2.currency };
     }
     var LEVELS = ["none", "manager", "ops"];
     function tierOf(value, limits) {
@@ -1697,7 +1729,7 @@ var require_pricing = __commonJS({
       if (ramp.enabled && (Array.isArray(ramp.stages) ? ramp.stages.length : ramp.months)) checkStages(Array.isArray(ramp.stages) ? ramp.stages : [ramp], "ramp");
       return errors;
     }
-    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency: quoteCurrency2, normalizeProduct, oneOffFamily, catalogKey, indexCatalog: indexCatalog2, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily: pipelineFamily2, pipelineAllowsCoterm: pipelineAllowsCoterm2, isDowngradePipeline: isDowngradePipeline2, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows: cotermRows2, refreshCoterms: refreshCoterms2, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError: cotermRemovalError2, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote: buildQuote2, approvalRulesFor, evaluateApproval, lineItemProperties: lineItemProperties2, dealWrites: dealWrites2, quoteEditability: quoteEditability2, quoteUrl: quoteUrl2, quoteLockState, openQuoteConflicts: openQuoteConflicts2, builderState: builderState2, parseBuilderState, autoQuoteName: autoQuoteName2, quoteExpiryTimestamp: quoteExpiryTimestamp2, quoteExpiryDate, validateSubmission: validateSubmission2 };
+    module2.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency: quoteCurrency2, normalizeProduct, oneOffFamily, catalogKey, indexCatalog: indexCatalog2, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, isRetiredEdition, sellableEditions, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily: pipelineFamily2, pipelineAllowsCoterm: pipelineAllowsCoterm2, isDowngradePipeline: isDowngradePipeline2, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows: cotermRows2, refreshCoterms: refreshCoterms2, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError: cotermRemovalError2, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote: buildQuote2, approvalRulesFor, evaluateApproval, lineItemProperties: lineItemProperties2, dealWrites: dealWrites2, quoteEditability: quoteEditability2, quoteUrl: quoteUrl2, quoteLockState, openQuoteConflicts: openQuoteConflicts2, builderState: builderState2, parseBuilderState, autoQuoteName: autoQuoteName2, quoteExpiryTimestamp: quoteExpiryTimestamp2, quoteExpiryDate, validateSubmission: validateSubmission2 };
   }
 });
 
@@ -1780,7 +1812,7 @@ var require_hubspot = __commonJS({
         await hs2(`${OBJ2}/${objectType}/batch/archive`, { method: "POST", body: { inputs: part.map((id) => ({ id: String(id) })) } });
       }
     }
-    var PRODUCT_PROPERTIES = ["name", "hs_sku", "price", ...CURRENCIES.map((c) => `hs_price_${c.toLowerCase()}`), "qb_family", "qb_edition", "qb_segment", "qb_billing", "qb_tier", "qb_component", "hs_folder", "recurringbillingfrequency"];
+    var PRODUCT_PROPERTIES = ["name", "hs_sku", "price", ...CURRENCIES.map((c) => `hs_price_${c.toLowerCase()}`), "qb_family", "qb_edition", "qb_segment", "qb_billing", "qb_tier", "qb_component", "hs_folder", "recurringbillingfrequency", "hs_status"];
     async function loadProducts2() {
       const active = { propertyName: "hs_status", operator: "EQ", value: "active" };
       return searchAll("products", {
@@ -1788,7 +1820,10 @@ var require_hubspot = __commonJS({
           { filters: [{ propertyName: "qb_family", operator: "HAS_PROPERTY" }, active] },
           { filters: [{ propertyName: "hs_folder", operator: "EQ", value: ONE_OFF_FOLDER }, active] },
           // Belt and braces in case the folder name is stored with a suffix; indexCatalog keeps exact matches only.
-          { filters: [{ propertyName: "hs_folder", operator: "CONTAINS_TOKEN", value: "One-Off" }, active] }
+          { filters: [{ propertyName: "hs_folder", operator: "CONTAINS_TOKEN", value: "One-Off" }, active] },
+          // The 2026 Password Manager User Packs, active or not: switched off for new quotes on Jan 1 2027 but still
+          // used to co-term companies on a pack plan (indexCatalog marks them retired once none is active).
+          { filters: [{ propertyName: "qb_family", operator: "EQ", value: "password" }, { propertyName: "qb_edition", operator: "EQ", value: "pack" }] }
         ],
         properties: PRODUCT_PROPERTIES
       });

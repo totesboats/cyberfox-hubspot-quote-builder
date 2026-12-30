@@ -2,19 +2,20 @@ import React from 'react';
 import { Accordion, Alert, Button, Checkbox, Dropdown, Flex, Heading, NumberInput, Select, Tag, Text, Tile } from '@hubspot/ui-extensions';
 import { Row, NONE, toSelect, fromSelect } from './Layout.jsx';
 import { AE_FEATURE_TYPES, BAND_PRICING, BILLING, FAMILIES, FAMILY_ORDER, M2M_FAMILIES, OPTIMIZE_TDR, SEGMENTS, TIMUS_AGREEMENTS } from '../lib/config.js';
-import { editionsFor, formatMoney, lineTypeLabel, unitsFor } from '../lib/pricing.js';
+import { editionsFor, formatMoney, isRetiredEdition, lineTypeLabel, unitsFor } from '../lib/pricing.js';
 import { LineTable } from './LineTable.jsx';
 import { ProductRamp, RampSection } from './RampSection.jsx';
 import { PrintedReference } from './PrintedReference.jsx';
 
 // The main row: Feature Type / Pricing (when the product has a choice), count, plan, TDR users (per-tenant
 // Optimize365) and discount. The row wraps to fewer columns on a narrow card.
-function StandardFields({ input, priced, family, segment, onUpdate }) {
+function StandardFields({ input, priced, family, segment, retiredEditions = [], onUpdate }) {
   // Co-term rows come from the company record: only the discount can change.
   const locked = !!input.coterm;
   const units = unitsFor(input.family, input.edition);
   const ae = input.family === 'autoelevate';
-  const editions = editionsFor(input.family, segment);
+  // Retired editions (the 2026 PM User Packs from Jan 2027) stay listed only on a row that already uses one.
+  const editions = editionsFor(input.family, segment).filter((e) => e.value === input.edition || !isRetiredEdition(input.family, e.value, retiredEditions));
   const tdrField = input.family === 'optimize365' && input.edition === OPTIMIZE_TDR.withEdition;
   const tdrTiers = OPTIMIZE_TDR.tiers.map((t) => `${t.from.toLocaleString('en-US')}${t.to == null ? '+' : `–${t.to.toLocaleString('en-US')}`}: ${formatMoney(t.price)}`).join(', ');
   const banded = !!BAND_PRICING[input.family];
@@ -289,7 +290,7 @@ function ProductTile({ row, quote, canRemoveCoterms, onUpdate, onRemove, onStage
         ) : input.family === 'oneoff' ? (
           <OneOffFields input={input} priced={priced} oneOffs={quote.oneOffs || []} onUpdate={update} />
         ) : (
-          <StandardFields input={input} priced={priced} family={family} segment={quote.segment} onUpdate={update} />
+          <StandardFields input={input} priced={priced} family={family} segment={quote.segment} retiredEditions={quote.retiredEditions} onUpdate={update} />
         )}
 
         {priced.error ? (

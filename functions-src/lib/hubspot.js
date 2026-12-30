@@ -89,9 +89,10 @@ async function batchArchive(objectType, ids) {
 // Loaders used by both functions
 // ---------------------------------------------------------------------------
 
-const PRODUCT_PROPERTIES = ['name', 'hs_sku', 'price', ...CURRENCIES.map((c) => `hs_price_${c.toLowerCase()}`), 'qb_family', 'qb_edition', 'qb_segment', 'qb_billing', 'qb_tier', 'qb_component', 'hs_folder', 'recurringbillingfrequency'];
+const PRODUCT_PROPERTIES = ['name', 'hs_sku', 'price', ...CURRENCIES.map((c) => `hs_price_${c.toLowerCase()}`), 'qb_family', 'qb_edition', 'qb_segment', 'qb_billing', 'qb_tier', 'qb_component', 'hs_folder', 'recurringbillingfrequency', 'hs_status'];
 
-// Tagged price-book products, plus every active product in the One-Off SKUs folder (read live, no tagging).
+// Active tagged price-book products, every active product in the One-Off SKUs folder (read live, no tagging), and
+// the 2026 Password Manager User Packs even when inactive (co-terms only).
 async function loadProducts() {
   const active = { propertyName: 'hs_status', operator: 'EQ', value: 'active' };
   return searchAll('products', {
@@ -100,6 +101,9 @@ async function loadProducts() {
       { filters: [{ propertyName: 'hs_folder', operator: 'EQ', value: ONE_OFF_FOLDER }, active] },
       // Belt and braces in case the folder name is stored with a suffix; indexCatalog keeps exact matches only.
       { filters: [{ propertyName: 'hs_folder', operator: 'CONTAINS_TOKEN', value: 'One-Off' }, active] },
+      // The 2026 Password Manager User Packs, active or not: switched off for new quotes on Jan 1 2027 but still
+      // used to co-term companies on a pack plan (indexCatalog marks them retired once none is active).
+      { filters: [{ propertyName: 'qb_family', operator: 'EQ', value: 'password' }, { propertyName: 'qb_edition', operator: 'EQ', value: 'pack' }] },
     ],
     properties: PRODUCT_PROPERTIES,
   });

@@ -21,6 +21,9 @@ These two folders hold the price catalogue only. Custom plans (Lyra pricing, one
 
 On 1 January, when Trevor says go:
 
+**Steps 1 to 3 are scripted (Dec 30 2026):** `scripts/switch-2027-skus.ps1`. It also switches off the 8 CyberFOX Bundle SKUs (Bundles - 2026) and the Password Boss User Packs (the 9 in Password Boss - 2026 and the 3 legacy 500-user packs in Password Boss 6); the builder still co-terms pack-plan companies on the 2026 packs. Run it once without `-Apply` to preview the counts (210 / 208 / 3 / 54 / 8 / 9 / 3), then with `-Apply` (it asks you to type GO). It turns the old products off just before the new ones go on, writes every change to `switch-2027-skus-log.csv` (never pushed), and `-Rollback` reverses it. It asks for a HubSpot private app token with products read + write and keeps it in memory only.
+
+
 1. Set the 208 products in **AutoElevate - Standard** and **AutoElevate - Advanced** to **Active** (the folders hold nothing else).
 2. Set the 211 products in **AutoElevate - Standard 2026** and **AutoElevate - Advanced 2026** to **Inactive**.
 3. Timus (see below): set the 54 SASE Endpoint Plans in **Timus** to Active, and the three SATGAT SKUs to Inactive. Leave the Monthly Minimum active for co-terms.

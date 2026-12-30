@@ -300,7 +300,12 @@ const COTERM_COMMITS = {
   },
   password: {
     quantity: 'pb_user_commit',
-    edition: 'pack', // 2026 User Packs: round up to whole packs
+    // Pack plan or commit plan, from PM Current Plan (Dec 2026): a company whose plan names a pack ("pb - 500 user
+    // pack", "pm - 100 user pack") co-terms on the 2026 User Packs (rounded up to whole packs), even after the packs
+    // are switched off for new quotes on Jan 1 2027; every other company co-terms on User Commit (PB6).
+    plan: 'pb_current_plan',
+    packPlanPattern: /pack/i,
+    planEditions: { pack: 'pack', other: 'commit' },
     paymentTerms: 'pb_payment_terms',
     currentDiscount: 'pb_current_discount__percentage____number_based',
     initialDiscount: 'pb_initial_discount____property_',
@@ -358,6 +363,7 @@ const COTERM_PROPERTY_LABELS = {
   ae_agent_commit: 'AE Agent Commit',
   ae_sku_type: 'AE Feature Type',
   pb_user_commit: 'PM User Commit',
+  pb_current_plan: 'PM Current Plan',
   dns_device_commit: 'DNS Device Commit',
   timus_committed_mrr: 'Timus Committed MRR',
   timus_user_commit: 'Timus User Commit',

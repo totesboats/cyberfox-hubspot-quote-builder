@@ -122,6 +122,8 @@ export function normalizeProduct(record) {
     component: p.qb_component || 'base',
     folder: (p.hs_folder || '').replace(/ \(auto_generated.*$/, '').trim(),
     frequency: p.recurringbillingfrequency || '',
+    // Inactive products are only loaded for co-terms (the retired 2026 Password Manager User Packs).
+    inactive: String(p.hs_status || '').toLowerCase() === 'inactive',
   };
 }
 
@@ -145,8 +147,13 @@ export function indexCatalog(records, currency) {
   const timus = { minimum: null, satgat: {}, enc: {}, sase: {} };
   const oneOffs = [];
   const issues = [];
+  const editionLive = {}; // family|edition -> true when any of its products is active
   for (const record of records || []) {
     const p = normalizeProduct(record);
+    if (p.family && p.folder !== ONE_OFF_FOLDER) {
+      const ek = `${p.family}|${p.edition}`;
+      editionLive[ek] = editionLive[ek] || !p.inactive;
+    }
     p.currency = cur;
     p.missingPrice = p.prices[cur] == null;
     p.price = p.missingPrice ? 0 : p.prices[cur];
@@ -200,7 +207,9 @@ export function indexCatalog(records, currency) {
     }
   }
   oneOffs.sort((a, b) => a.name.localeCompare(b.name));
-  return { tiers, timus, oneOffs, issues, currency: cur };
+  // Editions whose products are all inactive: kept for co-terms only, never offered on new lines.
+  const retiredEditions = Object.keys(editionLive).filter((k) => !editionLive[k]);
+  return { tiers, timus, oneOffs, issues, currency: cur, retiredEditions };
 }
 
 // Quote templates (CRM objects API, quote_templates) → rep-facing list.
@@ -250,6 +259,18 @@ export function unitsFor(familyKey, edition) {
 export function editionsFor(familyKey, segment) {
   const fam = FAMILIES[familyKey] || {};
   return (fam.editions || []).filter((e) => !e.segments || e.segments.includes(segment));
+}
+
+// True when an edition is retired (every product inactive: the 2026 Password Manager User Packs from Jan 1 2027).
+// Retired editions price co-terms only.
+export function isRetiredEdition(familyKey, edition, catalogOrList) {
+  const list = Array.isArray(catalogOrList) ? catalogOrList : (catalogOrList && catalogOrList.retiredEditions) || [];
+  return list.includes(`${familyKey}|${edition}`);
+}
+
+// The editions a rep can pick for a new line: editionsFor without the retired ones.
+export function sellableEditions(familyKey, segment, catalogOrList) {
+  return editionsFor(familyKey, segment).filter((e) => !isRetiredEdition(familyKey, e.value, catalogOrList));
 }
 
 // Optimize TDR volume price for a user count: the rate of the tier the total falls into.
@@ -349,6 +370,11 @@ export function priceProduct(input, setup, catalog) {
   const editionDef = family.editions.find((e) => e.value === edition);
   if (editionDef && editionDef.segments && !editionDef.segments.includes(setup.segment)) {
     result.error = `${family.label} ${editionDef.label.toLowerCase()} is ${editionDef.segments.join('/')} only. Change ${(family.pickerLabel || 'edition').toLowerCase()} to ${family.editions[0].label}.`;
+    return result;
+  }
+  if (!input.coterm && isRetiredEdition(input.family, edition, catalog)) {
+    const next = sellableEditions(input.family, setup.segment, catalog)[0];
+    result.error = `${family.label} ${editionDef ? editionDef.label : edition} can't be sold on new quotes any more (co-terms only).${next ? ` Change ${(family.pickerLabel || 'edition').toLowerCase()} to ${next.label}.` : ''}`;
     return result;
   }
   const key = catalogKey(input.family, edition, setup.segment, setup.billing);
@@ -631,7 +657,7 @@ export function lineTypeFor(family, coterm, active, dealFamily = null, cotermabl
 /** @returns {string[]} */
 export function cotermCompanyProperties() {
   const names = [];
-  for (const src of Object.values(COTERM_COMMITS)) for (const [k, v] of Object.entries(src)) if (k !== 'edition' && !names.includes(v)) names.push(v);
+  for (const src of Object.values(COTERM_COMMITS)) for (const [k, v] of Object.entries(src)) if (k !== 'edition' && typeof v === 'string' && !names.includes(v)) names.push(v);
   for (const rule of Object.values(COTERM_EXCLUDED_DISTRIBUTORS)) if (!names.includes(rule.property)) names.push(rule.property);
   return names;
 }
@@ -673,6 +699,14 @@ export function cotermRows(company, { dealFamily = null, segment = 'MSP', pipeli
       row.tdrUsers = 0;
       row.cotermCounts = { users, tenants };
       row.cotermNote = perTenant ? `${label(src.tenants)} ${formatInt(tenants)}${users ? ` (${label(src.quantity)} ${formatInt(users)} not used)` : ''}` : `${label(src.quantity)} ${shown(src.quantity)}`;
+    } else if (src.plan) {
+      // Password Manager: User Packs for a company on a pack plan, else User Commit (PB6). See COTERM_COMMITS.
+      const plan = String(c[src.plan] || '').trim();
+      const onPack = src.packPlanPattern.test(plan);
+      row.edition = onPack ? src.planEditions.pack : src.planEditions.other;
+      row.quantity = count(src.quantity);
+      const edLabel = (FAMILIES[family].editions.find((e) => e.value === row.edition) || {}).label || row.edition;
+      row.cotermNote = `${label(src.quantity)} ${shown(src.quantity)} · ${label(src.plan)} ${plan || 'blank'} → ${edLabel}`;
     } else {
       if (src.edition) row.edition = src.edition;
       row.quantity = count(src.quantity);
@@ -1327,7 +1361,7 @@ export function buildQuote(setup, inputs, rampInput, catalog) {
 
   // `ramp` summarises the quote: on when any product ramps; `months` is the longest product ramp.
   const ramp = { enabled: anyRamp, months: longestRamp };
-  return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: (catalog && catalog.oneOffs) || [], currency: (catalog && catalog.currency) || QUOTE_DEFAULTS.currency };
+  return { segment: setup.segment, ramp, term: agreement, billing, m2m, rows, lines, totals, approval, blocking, conflicts, aeFeature, anyRamp, optimizeRamp, oneOffs: (catalog && catalog.oneOffs) || [], retiredEditions: (catalog && catalog.retiredEditions) || [], currency: (catalog && catalog.currency) || QUOTE_DEFAULTS.currency };
 }
 
 const LEVELS = ['none', 'manager', 'ops'];

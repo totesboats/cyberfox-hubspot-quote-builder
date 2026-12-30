@@ -16,7 +16,7 @@ import { ProductsStep } from './components/ProductsStep.jsx';
 import { ReviewStep } from './components/ReviewStep.jsx';
 import { SummaryPanel } from './components/SummaryPanel.jsx';
 import { QuotesPanel } from './components/QuotesPanel.jsx';
-import { buildQuote, cotermRows, dealWrites, isDowngradePipeline, pipelineAllowsCoterm, refreshCoterms, canRemoveCoterms, defaultRampMonths, indexCatalog, openQuoteConflicts, optimizeRampRule, pipelineFamily, quoteCurrency, rampStages, suggestTemplate, syncBillingPatch, effectiveBilling } from './lib/pricing.js';
+import { buildQuote, cotermRows, dealWrites, isDowngradePipeline, pipelineAllowsCoterm, refreshCoterms, canRemoveCoterms, defaultRampMonths, indexCatalog, openQuoteConflicts, optimizeRampRule, pipelineFamily, quoteCurrency, rampStages, suggestTemplate, syncBillingPatch, effectiveBilling, sellableEditions } from './lib/pricing.js';
 import { AE_FEATURE_TYPES, AGREEMENT_LENGTH_DEFAULT, FAMILIES, INVOICE_TERMS_DEFAULT, MAX_RAMP_STAGES, QUOTE_DEFAULTS } from './lib/config.js';
 
 export const STEPS = ['Setup', 'Products & ramp', 'Review & create'];
@@ -157,7 +157,7 @@ export function reducer(state, action) {
       const row = {
         uid: state.nextUid,
         family: action.family,
-        edition: family.editions[0].value,
+        edition: action.defaultEdition || family.editions[0].value,
         quantity: family.defaultQuantity || (action.family === 'timus' ? 50 : 100),
         tier: '',
         discountPct: 0,
@@ -529,6 +529,8 @@ export function QuoteBuilderApp() {
                 gatewayRate: data.deal.properties.timus_price_per_gateway || '',
               },
               defaultAeFeatureType: data.deal.properties.sku_type || '',
+              // First edition still sold (Password Manager: User Commit once the 2026 User Packs are retired).
+              defaultEdition: (sellableEditions(family, state.setup.segment, data.catalog)[0] || {}).value,
             })
           }
           onUpdate={(uid, patch) => dispatch({ type: 'updateProduct', uid, patch })}

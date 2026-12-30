@@ -23,6 +23,8 @@ const RECORDS = [
   prod('PB-25-User-Pack-2026', 99, 'password', 'pack', 'MSP', 'monthly', 25),
   prod('PB-100-User-Pack-2026', 150, 'password', 'pack', 'MSP', 'monthly', 100),
   prod('PB-500-User-Pack-2026', 379, 'password', 'pack', 'MSP', 'monthly', 500),
+  prod('PB-100-User-Commit', 180, 'password', 'commit', 'MSP', 'monthly', 100),
+  prod('PB-100-User-Commit-Additional', 1.8, 'password', 'commit', 'MSP', 'monthly', 100, 'additional'),
   prod('DNS-500-Device-Commit-2026', 300, 'dns', 'standard', 'MSP', 'monthly', 500),
   prod('DNS-500-Device-Commit-Additional-Devices+2026', 0.6, 'dns', 'standard', 'MSP', 'monthly', 500, 'additional'),
   prod('Timus SASE - Monthly Minimum', 250, 'timus', 'advanced', 'MSP', 'monthly', null, 'minimum'),
@@ -1154,12 +1156,42 @@ test('co-term: the rep can still discount it, and co-term discounts never need a
   assert.match(both.approval.reasons[0], /10% discount on DNS Filtering \(Ops only\)/);
 });
 
-test('co-term: Password Manager rounds up to whole 2026 User Packs; DNS adds additional devices', () => {
-  const rows = P.cotermRows(company(['password', 'dns'], { pb_user_commit: '200', dns_device_commit: '600' }), { dealFamily: 'autoelevate' });
+test('co-term: Password Manager on a pack plan rounds up to whole 2026 User Packs; DNS adds additional devices', () => {
+  const rows = P.cotermRows(company(['password', 'dns'], { pb_user_commit: '200', dns_device_commit: '600', pb_current_plan: 'pb - 100 user pack' }), { dealFamily: 'autoelevate' });
   const q = P.buildQuote(Object.assign({}, MSP, { activeProducts: ['password', 'dns'], dealFamily: 'autoelevate' }), rows.map((r, i) => Object.assign({ uid: i + 1 }, r)), {}, CATALOG);
   const lines = q.lines.map((l) => [l.sku, l.quantity]);
   assert.deepEqual(lines, [['PB-100-User-Pack-2026', 2], ['DNS-500-Device-Commit-2026', 1], ['DNS-500-Device-Commit-Additional-Devices+2026', 100]]);
   assert.equal(rows[0].edition, 'pack');
+  assert.match(rows[0].cotermNote, /PM Current Plan pb - 100 user pack → User Packs \(2026\)/);
+});
+
+test('co-term: Password Manager not on a pack plan co-terms on User Commit (PB6), with additional users', () => {
+  for (const plan of ['msp bronze - 50 users', 'pb - 250 users', null]) {
+    const [row] = P.cotermRows(company(['password'], { pb_user_commit: '150', pb_current_plan: plan }), { dealFamily: 'autoelevate' });
+    assert.equal(row.edition, 'commit', String(plan));
+    assert.match(row.cotermNote, new RegExp(`PM Current Plan ${plan || 'blank'} → User Commit \\(PB6\\)`));
+    const q = P.buildQuote(Object.assign({}, MSP, { activeProducts: ['password'], dealFamily: 'autoelevate' }), [Object.assign({ uid: 1 }, row)], {}, CATALOG);
+    assert.deepEqual(q.lines.map((l) => [l.sku, l.quantity]), [['PB-100-User-Commit', 1], ['PB-100-User-Commit-Additional', 50]]);
+  }
+  assert.ok(P.cotermCompanyProperties().includes('pb_current_plan'));
+});
+
+test('retired 2026 User Packs (all inactive, Jan 2027): co-terms still use them; new lines cannot pick them', () => {
+  const retired = RECORDS.map((r) => (r.properties.qb_edition === 'pack' ? { id: r.id, properties: Object.assign({}, r.properties, { hs_status: 'inactive' }) } : r));
+  const cat = P.indexCatalog(retired);
+  assert.deepEqual(cat.retiredEditions, ['password|pack']);
+  assert.deepEqual(P.indexCatalog(RECORDS).retiredEditions, []); // before the switch nothing is retired
+  assert.deepEqual(P.sellableEditions('password', 'MSP', cat).map((e) => e.value), ['commit']);
+  assert.deepEqual(P.sellableEditions('password', 'MSP', CATALOG).map((e) => e.value), ['pack', 'commit']);
+  // A pack-plan co-term prices on the inactive packs.
+  const [row] = P.cotermRows(company(['password'], { pb_user_commit: '200', pb_current_plan: 'pm - 100 user pack' }), { dealFamily: 'autoelevate' });
+  const q = P.buildQuote(Object.assign({}, MSP, { activeProducts: ['password'], dealFamily: 'autoelevate' }), [Object.assign({ uid: 1 }, row)], {}, cat);
+  assert.deepEqual(q.blocking, []);
+  assert.deepEqual(q.lines.map((l) => [l.sku, l.quantity]), [['PB-100-User-Pack-2026', 2]]);
+  assert.deepEqual(q.retiredEditions, ['password|pack']);
+  // A new (non-co-term) pack line is blocked, card and server alike.
+  const r = P.priceProduct({ uid: 2, family: 'password', edition: 'pack', quantity: 300, discountPct: 0 }, MSP, cat);
+  assert.match(r.error, /Password Manager User Packs \(2026\) can't be sold on new quotes any more \(co-terms only\)\. Change edition to User Commit \(PB6\)\./);
 });
 
 test('co-term: a blank commit blocks the row until Ops fixes the company (nothing is guessed)', () => {
@@ -1200,6 +1232,7 @@ test('co-term: the company properties it reads', () => {
   const props = P.cotermCompanyProperties();
   for (const p of ['ae_agent_commit', 'ae_sku_type', 'ae_payment_terms', 'ae_current_discount__percentage____number_based', 'ae_initial_discount____property_', 'pb_user_commit', 'pb_current_discount__percentage____number_based', 'pb_initial_discount____property_', 'dns_device_commit', 'dns_current_discount__percentage____number_based', 'dns_initial_discount____property_', 'timus_committed_mrr', 'timus_current_discount__property', 'timus_initial_discount__property', 'optimize_user_commit', 'optimize_tenant_commit', 'optimize_current_discount__property', 'optimize_initial_discount__property']) assert.ok(props.includes(p), p);
   assert.ok(!props.includes('pack'));
+  assert.ok(props.every((x) => typeof x === 'string'));
 });
 
 test('co-term: the discount starts at Current Discount, else Initial Discount, else 0 (fractions → percent)', () => {
