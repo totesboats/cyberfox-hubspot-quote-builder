@@ -506,6 +506,10 @@ export const RAMP_NAME_PREFIX = 'RAMP ';
 // paymentEnabled: false matches every CyberFOX CPQ quote today (no online payment on the quote).
 // With payments on, HubSpot requires every invoice to be $35+, which blocks ramp months.
 export const QUOTE_DEFAULTS = { language: 'en', currency: 'USD', expirationDays: 30, paymentEnabled: false };
+// HubSpot portal time zone. Quote expiration (hs_expiration_date) is a date-time: a quote set to expire on
+// 2026-12-31 is saved as the end of that day here (2027-01-01T04:59:59.999Z), the same as HubSpot's own quote
+// editor. Saving midnight UTC showed the day before in HubSpot and on the quote (Dec 2026).
+export const PORTAL_TIME_ZONE = 'America/New_York';
 
 // Currencies the product library prices in (hs_price_<code> on each product). A quote is priced in its deal's
 // currency (Deal currency code); a SKU with no price in that currency stops the quote instead of falling back to USD.

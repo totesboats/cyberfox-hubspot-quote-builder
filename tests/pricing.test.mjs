@@ -1329,3 +1329,20 @@ test('co-term: no AutoElevate co-term when the company buys through Pax8 or BeMS
   const q = P.buildQuote(setup, [ae({ coterm: true, ramp: false })], {}, CATALOG);
   assert.ok(q.lines.every((l) => l.lineType === 'Upsell'));
 });
+
+test('quote expiry: the picked date is saved as the end of that day in Eastern time, and read back as the same date', () => {
+  // Winter (EST, UTC-5) and summer (EDT, UTC-4), plus both daylight-saving change days.
+  assert.equal(P.quoteExpiryTimestamp('2026-12-31'), '2027-01-01T04:59:59.999Z');
+  assert.equal(P.quoteExpiryTimestamp('2027-07-15'), '2027-07-16T03:59:59.999Z');
+  assert.equal(P.quoteExpiryTimestamp('2027-03-14'), '2027-03-15T03:59:59.999Z'); // clocks go forward that morning
+  assert.equal(P.quoteExpiryTimestamp('2027-11-07'), '2027-11-08T04:59:59.999Z'); // clocks go back that morning
+  assert.equal(P.quoteExpiryTimestamp(''), '');
+  // Read back: HubSpot's own end-of-day value, the old builder's midnight UTC value, epoch ms, plain dates.
+  assert.equal(P.quoteExpiryDate('2027-01-01T04:59:59.999Z'), '2026-12-31');
+  assert.equal(P.quoteExpiryDate('2026-12-31T00:00:00Z'), '2026-12-31');
+  assert.equal(P.quoteExpiryDate('2026-12-31T00:00:00.000Z'), '2026-12-31');
+  assert.equal(P.quoteExpiryDate(String(Date.parse('2027-07-16T03:59:59.999Z'))), '2027-07-15');
+  assert.equal(P.quoteExpiryDate('2026-11-20'), '2026-11-20');
+  assert.equal(P.quoteExpiryDate(null), null);
+  for (const d of ['2026-12-31', '2027-03-14', '2027-07-15', '2027-11-07']) assert.equal(P.quoteExpiryDate(P.quoteExpiryTimestamp(d)), d);
+});

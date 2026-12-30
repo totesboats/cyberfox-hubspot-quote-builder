@@ -15,7 +15,7 @@ const {
   CURRENCIES,
   COMPANY_PRODUCT_STATUS,
 } = require('./config.js');
-const { normalizeTemplates, quoteLockState, parseBuilderState, activeProducts, cotermProducts, cotermCompanyProperties } = require('./pricing.js');
+const { normalizeTemplates, quoteLockState, parseBuilderState, activeProducts, cotermProducts, cotermCompanyProperties, quoteExpiryDate } = require('./pricing.js');
 
 const BASE = 'https://api.hubapi.com';
 // Date-based API paths (see HS_API_VERSION in shared/config.mjs).
@@ -216,7 +216,7 @@ async function loadDeal(dealId) {
           lock: quoteLockState(p.hs_quote_progression_status),
           amount: p.hs_quote_amount == null ? null : Number(p.hs_quote_amount),
           templateType: p.hs_template_type,
-          expirationDate: p.hs_expiration_date,
+          expirationDate: quoteExpiryDate(p.hs_expiration_date), // YYYY-MM-DD as HubSpot shows it
           createdAt: p.hs_createdate,
           session,
           builder: !!session,

@@ -2,6 +2,7 @@
 // Pure pricing, ramp and approval logic shared by the card (live preview) and the
 // submit function (authoritative rebuild). No HubSpot calls in here.
 import {
+  PORTAL_TIME_ZONE,
   FAMILIES,
   BILLING,
   M2M_FAMILIES,
@@ -1535,6 +1536,43 @@ export function autoQuoteName(companyName, inputs, rampMonths, catalog) {
   }
   const base = `${companyName || 'Quote'} - ${seen.join(' + ') || 'Quote'}`;
   return rampMonths ? `${base} + ${rampMonths} Month Ramp` : base;
+}
+
+// Minutes the time zone is ahead of UTC at the given instant (-300 for New York in winter, -240 in summer).
+function timeZoneOffsetMinutes(date, timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(date).map((p) => [p.type, p.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return Math.round((asUtc - date.getTime()) / 60000);
+}
+
+// The quote's hs_expiration_date for a picked YYYY-MM-DD: the end of that day in the portal time zone
+// (2026-12-31 -> 2027-01-01T04:59:59.999Z), so HubSpot shows the same date and the quote is good all day.
+export function quoteExpiryTimestamp(isoDate, timeZone = PORTAL_TIME_ZONE) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate || '');
+  if (!m) return isoDate;
+  const naive = Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999); // 23:59:59.999 as if it were UTC
+  let t = naive - timeZoneOffsetMinutes(new Date(naive), timeZone) * 60000;
+  const check = naive - timeZoneOffsetMinutes(new Date(t), timeZone) * 60000; // daylight-saving edge
+  if (check !== t) t = check;
+  return new Date(t).toISOString();
+}
+
+// Back the other way, for editing: a quote's hs_expiration_date as the YYYY-MM-DD it shows in HubSpot.
+// Builder quotes made before the Dec 2026 fix saved midnight UTC (2026-12-31T00:00:00Z); that is the date the
+// rep picked, so it's read as that date rather than the evening before.
+export function quoteExpiryDate(value, timeZone = PORTAL_TIME_ZONE) {
+  if (value == null || value === '') return value;
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const legacy = /^(\d{4}-\d{2}-\d{2})T00:00:00(\.0+)?Z$/.exec(s);
+  if (legacy) return legacy[1];
+  const d = new Date(/^\d+$/.test(s) ? Number(s) : s);
+  if (Number.isNaN(d.getTime())) return s;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(d).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 // Server-side guard: reject anything the card should never send.

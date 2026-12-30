@@ -552,6 +552,7 @@ test('edit with another template: HubSpot cannot change it, so a Draft quote is 
   assert.equal(res.ok, true, (res.errors || []).join('; '));
   assert.deepEqual([res.quoteId, res.replacedQuoteId, res.edited, res.primary, res.templateName], ['Q1', 'Q5', true, true, 'AutoElevate']);
   assert.equal(store.quote.properties.hs_title, 'Example MSP - AutoElevate');
+  assert.equal(store.quote.properties.hs_expiration_date, '2026-11-06T04:59:59.999Z'); // 2026-11-05, end of day Eastern
   assert.ok(store.quote.associations.some((a) => a.to.id === '10' && a.types[0].associationTypeId === 286));
   assert.notEqual(store.quote.properties.qb_session_id, 'qb-old'); // a new run: the old primary lines get replaced
   assert.deepEqual(store.assocCalls.filter((c) => /quote_template/.test(c)), []); // never tries to swap the template

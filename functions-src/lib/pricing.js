@@ -2,7 +2,7 @@
 'use strict';
 // Pure pricing, ramp and approval logic shared by the card (live preview) and the
 // submit function (authoritative rebuild). No HubSpot calls in here.
-const { FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, APPROVAL_RULES, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require('./config.js');
+const { PORTAL_TIME_ZONE, FAMILIES, BILLING, M2M_FAMILIES, MAX_RAMP_MONTHS, MAX_RAMP_STAGES, APPROVAL, APPROVAL_RULES, TIMUS, TIMUS_AGREEMENTS, RAMP_NAME_PREFIX, SET_BILLING_DELAY_AFTER_RAMP, LINE_SOURCE_PROPERTY, LINE_SOURCE_VALUE, LINE_SESSION_PROPERTY, TEMPLATE_HINTS, TEMPLATE_HIDE, AE_FEATURE_TYPES, AGREEMENT_LENGTH_M2M, AGREEMENT_LENGTH_DEFAULT, COTERM_REMOVERS, PAYMENT_FREQUENCY_DEFAULT, WRITE_CONTRACT_TERM, QUOTE_OPEN_STATUSES, QUOTE_IGNORED_STATUSES, PRINTED_DEAL_PROPERTIES, QUOTE_EDITABLE_STATUSES, OPTIMIZE_RAMP, ONE_OFF_FOLDER, ONE_OFF_FAMILY_PATTERNS, OPTIMIZE_TDR, CURRENCIES, QUOTE_DEFAULTS, LINE_FAMILY_PROPERTY, LINE_TYPE_PROPERTY, LINE_TYPES, LINE_TYPE_LABELS, COMPANY_PRODUCT_STATUS, PIPELINE_FAMILY, COTERM_COMMITS, COTERM_EXCLUDED_DISTRIBUTORS, COTERM_AE_FEATURE, COTERM_PROPERTY_LABELS, COTERM_PAYMENT_TERMS, NO_COTERM_PIPELINES, DOWNGRADE_PIPELINES, FAMILY_ORDER, BAND_PRICING, SEGMENTS } = require('./config.js');
 
 function toNum(v, fallback = 0) {
   const n = typeof v === 'number' ? v : parseFloat(v);
@@ -1489,6 +1489,43 @@ function autoQuoteName(companyName, inputs, rampMonths, catalog) {
   return rampMonths ? `${base} + ${rampMonths} Month Ramp` : base;
 }
 
+// Minutes the time zone is ahead of UTC at the given instant (-300 for New York in winter, -240 in summer).
+function timeZoneOffsetMinutes(date, timeZone) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(date).map((p) => [p.type, p.value]));
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  return Math.round((asUtc - date.getTime()) / 60000);
+}
+
+// The quote's hs_expiration_date for a picked YYYY-MM-DD: the end of that day in the portal time zone
+// (2026-12-31 -> 2027-01-01T04:59:59.999Z), so HubSpot shows the same date and the quote is good all day.
+function quoteExpiryTimestamp(isoDate, timeZone = PORTAL_TIME_ZONE) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate || '');
+  if (!m) return isoDate;
+  const naive = Date.UTC(+m[1], +m[2] - 1, +m[3], 23, 59, 59, 999); // 23:59:59.999 as if it were UTC
+  let t = naive - timeZoneOffsetMinutes(new Date(naive), timeZone) * 60000;
+  const check = naive - timeZoneOffsetMinutes(new Date(t), timeZone) * 60000; // daylight-saving edge
+  if (check !== t) t = check;
+  return new Date(t).toISOString();
+}
+
+// Back the other way, for editing: a quote's hs_expiration_date as the YYYY-MM-DD it shows in HubSpot.
+// Builder quotes made before the Dec 2026 fix saved midnight UTC (2026-12-31T00:00:00Z); that is the date the
+// rep picked, so it's read as that date rather than the evening before.
+function quoteExpiryDate(value, timeZone = PORTAL_TIME_ZONE) {
+  if (value == null || value === '') return value;
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const legacy = /^(\d{4}-\d{2}-\d{2})T00:00:00(\.0+)?Z$/.exec(s);
+  if (legacy) return legacy[1];
+  const d = new Date(/^\d+$/.test(s) ? Number(s) : s);
+  if (Number.isNaN(d.getTime())) return s;
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(d).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
 // Server-side guard: reject anything the card should never send.
 function validateSubmission(payload) {
   const errors = [];
@@ -1533,4 +1570,4 @@ function validateSubmission(payload) {
   return errors;
 }
 
-module.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, approvalRulesFor, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, validateSubmission };
+module.exports = { toNum, round2, clamp, formatMoney, formatInt, productPrices, quoteCurrency, normalizeProduct, oneOffFamily, catalogKey, indexCatalog, normalizeTemplates, suggestTemplate, unitsFor, editionsFor, tdrTier, bandFor, tierOptionsFor, priceProduct, rowFamily, activeProducts, pipelineFamily, pipelineAllowsCoterm, isDowngradePipeline, cotermProducts, cotermExcludedByDistributor, canCoterm, lineTypeFor, cotermCompanyProperties, cotermRows, refreshCoterms, canRemoveCoterms, cotermRemoverNames, missingCoterms, cotermRemovalError, lineTypeLabel, rowLabel, timusAgreements, aeFeatureTypeFor, effectiveEdition, resolveAeFeature, normalizeStage, rampStages, normalizeRamp, defaultRampMonths, stageLabel, agreementMonths, effectiveBilling, syncBillingPatch, optimizeRampRule, productRamp, buildQuote, approvalRulesFor, evaluateApproval, lineItemProperties, dealWrites, quoteEditability, quoteUrl, quoteLockState, openQuoteConflicts, builderState, parseBuilderState, autoQuoteName, quoteExpiryTimestamp, quoteExpiryDate, validateSubmission };
