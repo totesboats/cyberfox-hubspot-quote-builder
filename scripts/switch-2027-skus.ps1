@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-  Puts the 2027 AutoElevate SKUs and the Timus SASE Endpoint Plans live in the Quote Builder and retires the
-  CyberFOX Bundles and Password Boss User Packs (Jan 1 2027 switch).
+  Puts the 2027 AutoElevate SKUs live in the Quote Builder and retires the CyberFOX Bundles and Password Boss User
+  Packs (Jan 1 2027 switch). Timus is not changed.
 
 .DESCRIPTION
   The Quote Builder only offers products that are Active and tagged, so the switch is just product status changes in
   HubSpot. No code push and no tag-products run are needed. Steps, in this order:
     1. AutoElevate - Standard 2026 / Advanced 2026: every Active product -> Inactive   (expected 210)
     2. AutoElevate - Standard / Advanced (2027, no year): every Inactive product -> Active (expected 208)
-    3. Timus - Advanced 2026: SATGAT, SATGAT II, SATGAT III -> Inactive (expected 3; Monthly Minimum stays Active for co-terms)
-    4. Timus: the SASE Endpoint Plans (Timus-SASE-* SKUs) -> Active (expected 54)
-    5. Bundles - 2026: the CyberFOX Bundle SKUs -> Inactive (expected 8; Bundles are sunset)
-    6. Password Boss - 2026: the User Packs -> Inactive (expected 9). The builder still co-terms companies whose
+    3. Bundles - 2026: the CyberFOX Bundle SKUs -> Inactive (expected 8; Bundles are sunset)
+    4. Password Boss - 2026: the User Packs -> Inactive (expected 9). The builder still co-terms companies whose
        PM Current Plan is a pack plan on these, so push the Dec 30 2026 builder change before running this.
-    7. Password Boss 6: the legacy 500 User Packs (PB-500-User-Pack, -ENT, -Annual-Pack-ENT) -> Inactive (expected 3)
-  Old products go off just before new ones go on, so the builder never offers two prices for the same plan.
+    5. Password Boss 6: the legacy 500 User Packs (PB-500-User-Pack, -ENT, -Annual-Pack-ENT) -> Inactive (expected 3)
+  Timus is left alone (Dec 31 2026 decision): the SASE Endpoint Plans stay Inactive and SATGAT stays Active, so the
+  builder keeps quoting Monthly Minimum, SATGAT and ENC as today. Switching Timus later = activate the 54 Timus-SASE-*
+  SKUs in the Timus folder and deactivate the 3 SATGAT SKUs (NEW-PRICE-BOOK.md).  Old products go off just before new ones go on, so the builder never offers two prices for the same plan.
   Every change is written to switch-2027-skus-log.csv (next to the repo root; *.csv is never pushed) for -Rollback.
   Afterwards: update the Timus quote templates by hand and smoke-test (NEW-PRICE-BOOK.md).
 
@@ -58,13 +58,6 @@ $Steps = @(
                  @{ propertyName = 'hs_status'; operator = 'EQ'; value = 'active' }) },
   @{ Name = 'AutoElevate 2027 -> Active'; To = 'active'; Expected = 208
      Filters = @(@{ propertyName = 'hs_folder'; operator = 'IN'; values = $AE27Folders },
-                 @{ propertyName = 'hs_status'; operator = 'EQ'; value = 'inactive' }) },
-  @{ Name = 'Timus SATGAT, SATGAT II, SATGAT III -> Inactive'; To = 'inactive'; Expected = 3
-     Filters = @(@{ propertyName = 'hs_folder'; operator = 'EQ'; value = 'Timus - Advanced 2026' },
-                 @{ propertyName = 'qb_component'; operator = 'EQ'; value = 'satgat' },
-                 @{ propertyName = 'hs_status'; operator = 'EQ'; value = 'active' }) },
-  @{ Name = 'Timus SASE Endpoint Plans -> Active'; To = 'active'; Expected = 54; SkuLike = 'Timus-SASE-*'
-     Filters = @(@{ propertyName = 'hs_folder'; operator = 'EQ'; value = 'Timus' },
                  @{ propertyName = 'hs_status'; operator = 'EQ'; value = 'inactive' }) },
   @{ Name = 'CyberFOX Bundles 2026 -> Inactive'; To = 'inactive'; Expected = 8
      Filters = @(@{ propertyName = 'hs_folder'; operator = 'EQ'; value = 'Bundles - 2026' },
@@ -141,7 +134,7 @@ if ($Rollback) {
     Write-Host ("  {0}: {1} products set back to {2}" -f $group.Name, $group.Count, $from)
   }
   Rename-Item $LogPath ("switch-2027-skus-log.rolled-back-{0:yyyyMMdd-HHmmss}.csv" -f (Get-Date))
-  Write-Host 'Rollback done. Switch the Timus quote templates back too if you changed them.' -ForegroundColor Green
+  Write-Host 'Rollback done.' -ForegroundColor Green
   exit 0
 }
 
@@ -192,8 +185,8 @@ $left = 0
 foreach ($step in $Steps) { $n = @(Find-Products $step).Count; $left += $n; Write-Host ("  {0}: {1} still to change" -f $step.Name, $n) }
 Write-Host ''
 if ($left -eq 0) {
-  Write-Host 'Done. The Quote Builder now offers the 2027 AutoElevate SKUs and the Timus SASE Endpoint Plans; Bundles and User Packs are off.' -ForegroundColor Green
-  Write-Host 'Next: update the Timus quote templates, then smoke-test on the test deal (NEW-PRICE-BOOK.md).' -ForegroundColor Green
+  Write-Host 'Done. The Quote Builder now offers the 2027 AutoElevate SKUs; Bundles and User Packs are off. Timus is unchanged.' -ForegroundColor Green
+  Write-Host 'Next: smoke-test AutoElevate quotes on the test deal (MSP, Enterprise, Annual, Month-to-Month).' -ForegroundColor Green
 } else {
   Write-Host "$left products did not change (HubSpot search can lag a few seconds). Re-run the preview in a minute to check." -ForegroundColor Yellow
 }
